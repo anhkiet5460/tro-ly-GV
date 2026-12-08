@@ -11,6 +11,7 @@ import { saveLessonPlan } from '../../core/storage.js';
 import { parseDocumentFile } from '../../core/fileParser.js';
 import { uid, escapeHtml, showToast, setAlert } from '../../core/ui.js';
 import { LESSON_PALETTES, getPaletteById } from './palettes.js';
+import { OFFICIAL_ATM_FRAMEWORK_BY_GRADE, SAMPLE_TEACHER_KHBD_11 } from './atmData.js';
 import {
   buildStandardTemplatePlan,
   buildLessonPlanPreviewHtml,
@@ -200,7 +201,12 @@ export const lessonPlan5512App = {
         };
 
     let atmFrameworkByGrade = structuredClone(
-      cfg.atmFrameworkByGrade || { 'Khối 10': [], 'Khối 11': [], 'Khối 12': [] }
+      cfg.atmFrameworkByGrade &&
+        (cfg.atmFrameworkByGrade['Khối 10']?.length ||
+          cfg.atmFrameworkByGrade['Khối 11']?.length ||
+          cfg.atmFrameworkByGrade['Khối 12']?.length)
+        ? cfg.atmFrameworkByGrade
+        : OFFICIAL_ATM_FRAMEWORK_BY_GRADE
     );
     let activeAtmTab = plan.gradeLevel || 'Khối 10';
     let mediaAttachment = null;
@@ -432,7 +438,10 @@ export const lessonPlan5512App = {
             .map(
               (r) => `
             <tr>
-              <td><strong>${escapeHtml(r.lessonTopic)}</strong></td>
+              <td>
+                <strong>${escapeHtml(r.lessonTopic)}</strong>
+                ${r.atmCode || r.nlsCode ? `<div class="hint" style="margin-top:3px;"><code>${escapeHtml(r.atmCode || '')}</code> ${r.nlsCode ? `• NLS: <code>${escapeHtml(r.nlsCode)}</code>` : ''}</div>` : ''}
+              </td>
               <td>${escapeHtml(r.indicators)}</td>
             </tr>`
             )
@@ -507,12 +516,12 @@ export const lessonPlan5512App = {
     });
 
     container.querySelector('#lpBtnDemoAtm').addEventListener('click', () => {
-      atmFrameworkByGrade = structuredClone(DEMO_ATM_BY_GRADE);
+      atmFrameworkByGrade = structuredClone(OFFICIAL_ATM_FRAMEWORK_BY_GRADE);
       container.querySelector('#lpAtmRaw').value =
-        'Khung năng lực ATM (An toàn thông tin & An toàn mạng) phân theo Khối 10, 11, 12.';
+        'Khung năng lực An toàn mạng (ATM) & Năng lực số (NLS) chuẩn Phụ lục 6 THPT (Khối 10, 11, 12).';
       syncAdminToPlanAndSave();
       renderAtmTable();
-      showToast('Đã nạp Khung năng lực ATM mẫu cho Khối 10, 11, 12!');
+      showToast('Đã nạp Khung năng lực ATM chuẩn Phụ lục 6 cho Khối 10, 11, 12!');
     });
 
     container.querySelector('#lpAtmFile').addEventListener('change', async (e) => {
@@ -582,9 +591,11 @@ export const lessonPlan5512App = {
     });
 
     container.querySelector('#lpBtnDemoKhbd').addEventListener('click', () => {
-      container.querySelector('#lpRawSource').value = DEMO_ORIGINAL_KHBD;
-      plan.originalContent = DEMO_ORIGINAL_KHBD;
-      showToast('Đã nạp KHBD gốc mẫu vào ô soạn thảo!');
+      container.querySelector('#lpRawSource').value = SAMPLE_TEACHER_KHBD_11;
+      plan.originalContent = SAMPLE_TEACHER_KHBD_11;
+      container.querySelector('#lpGrade').value = 'Khối 11';
+      plan.gradeLevel = 'Khối 11';
+      showToast('Đã nạp giáo án mẫu Ôn tập Tin học 11!');
     });
 
     container.querySelector('#lpFileInput').addEventListener('change', async (e) => {

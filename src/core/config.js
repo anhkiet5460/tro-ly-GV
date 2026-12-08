@@ -2,6 +2,8 @@
 // SHARED CONFIGURATION: UNIFIED API KEY + TEACHER PROFILE + APP PREFERENCES
 // ============================================================================
 
+import { OFFICIAL_ATM_FRAMEWORK_BY_GRADE } from '../apps/lesson-plan-5512/atmData.js';
+
 const CONFIG_KEY = 'tlgv_shared_config_v1';
 const LEGACY_SETTINGS_KEY = 'chuyentin_ghp_settings_v2';
 
@@ -42,20 +44,16 @@ export const DEFAULT_CONFIG = {
   // 5512 Lesson Plan saved preferences
   lessonPaletteId: 'navy-academic',
   lessonSignDate: '',
-  lessonGrade: 'Khối 10',
+  lessonGrade: 'Khối 11',
   lessonIntegrateATM: true,
   lessonIntegrateDigital: true,
   lessonIntegrateAI: true,
   lessonDiffHigh: true,
   lessonDiffSupport: true,
 
-  // ATM Competency Framework (configured once, normalized per grade & lesson)
+  // ATM Competency Framework (pre-populated with official Phụ lục 6 THPT)
   atmFrameworkRaw: '',
-  atmFrameworkByGrade: {
-    'Khối 10': [],
-    'Khối 11': [],
-    'Khối 12': []
-  }
+  atmFrameworkByGrade: OFFICIAL_ATM_FRAMEWORK_BY_GRADE
 };
 
 const listeners = new Set();

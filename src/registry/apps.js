@@ -10,6 +10,7 @@ import { codeAnalyzerApp } from '../apps/code-analyzer/index.js';
 import { lessonPlan5512App } from '../apps/lesson-plan-5512/index.js';
 import { vaultApp } from '../apps/vault/index.js';
 import { settingsApp } from '../apps/settings/index.js';
+import { atmDataApp } from '../apps/atm-data/index.js';
 
 export const APP_REGISTRY = [
   {
@@ -76,6 +77,19 @@ export const APP_REGISTRY = [
     isNew: false,
     ctaText: 'Mở cài đặt →',
     module: settingsApp
+  },
+  {
+    id: 'atm-data',
+    code: '06',
+    title: 'Dữ liệu Khung ATM & Mẫu',
+    shortDesc: 'Kho dữ liệu chuẩn hóa Khung năng lực An toàn mạng (ATM) & Năng lực số (NLS) Khối 10, 11, 12 và giáo án mẫu.',
+    icon: '🛡️',
+    accent: '#0F766E',
+    softBg: '#F0FDFA',
+    badge: 'Dữ liệu chuẩn',
+    isNew: true,
+    ctaText: 'Xem & chỉnh dữ liệu →',
+    module: atmDataApp
   }
 ];
 
