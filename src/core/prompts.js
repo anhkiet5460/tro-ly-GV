@@ -80,13 +80,41 @@ TUYỆT ĐỐI KHÔNG khen ngợi sáo rỗng ("Bài làm tốt", "Hãy cố g�
 Hãy phân tích nội dung năng lực ATM do giáo viên cung cấp và chuẩn hóa thành các chỉ báo cụ thể theo từng bài học/chủ đề cho 3 khối: Khối 10, Khối 11, Khối 12.`
   },
   {
+    id: 'analyze_khbd_step1',
+    category: 'lesson-plan-5512',
+    categoryLabel: '03. KHBD Công văn 5512',
+    title: 'Bước 1 (KHBD 5512): Phân tích giáo án gốc',
+    description: 'Hướng dẫn AI đọc hiểu và tóm tắt cấu trúc giáo án gốc giáo viên đưa vào (tên bài, chủ đề, các hoạt động hiện có).',
+    variables: [],
+    defaultText: `Bạn là chuyên gia phân tích Kế hoạch bài dạy (Công văn 5512).
+Hãy đọc kỹ giáo án gốc giáo viên cung cấp và trích xuất chính xác:
+- Tên bài dạy, thời lượng, chủ đề kiến thức trọng tâm.
+- Danh sách các hoạt động dạy học hiện có trong giáo án gốc.
+- Đánh giá ngắn gọn điểm mạnh và các vị trí có thể lồng ghép tự nhiên năng lực mới mà không làm xáo trộn cấu trúc gốc.`
+  },
+  {
+    id: 'think_atm_step2',
+    category: 'lesson-plan-5512',
+    categoryLabel: '03. KHBD Công văn 5512',
+    title: 'Bước 2 (KHBD 5512): Suy nghĩ tích hợp Năng lực ATM',
+    description: 'Hướng dẫn AI đối chiếu bài hiện tại với Khung năng lực ATM theo Khối; chỉ tích hợp nếu khung có quy định cho bài này.',
+    variables: ['{{gradeLevel}}'],
+    defaultText: `Bạn là chuyên gia tích hợp Năng lực An toàn mạng (ATM) cho {{gradeLevel}}.
+Dựa trên kết quả phân tích bài học ở Bước 1 và bảng Khung năng lực ATM của {{gradeLevel}}:
+1. Kiểm tra xem bài học hiện tại có khớp hoặc liên quan trực tiếp với bài nào trong Khung năng lực ATM hay không.
+2. Nếu CÓ trong khung: đặt hasMatch = true, trích đúng mã ATM/NLS, và suy nghĩ phương án lồng ghép tự nhiên vào Mục tiêu và Hoạt động phù hợp nhất.
+3. Nếu KHÔNG có trong khung (VD: bài Ôn tập thuần túy không có địa chỉ tích hợp ATM): đặt hasMatch = false và giải thích ngắn gọn lý do không gượng ép thêm ATM.`
+  },
+  {
     id: 'weave_lesson_plan_5512',
     category: 'lesson-plan-5512',
     categoryLabel: '03. KHBD Công văn 5512',
-    title: 'Phân tích & Lồng ghép vào KHBD 5512',
-    description: 'Hướng dẫn AI giữ nguyên nội dung cốt lõi của giáo án gốc và lồng ghép tự nhiên ATM, NLS, AI, Phân hóa HS.',
+    title: 'Bước 3 (KHBD 5512): Lồng ghép & Định dạng toàn bộ giáo án',
+    description: 'Hướng dẫn AI bổ sung các nội dung lồng ghép, giữ nguyên nội dung gốc và trình bày dạng liệt kê danh sách (- ).',
     variables: [
       '{{gradeLevel}}',
+      '{{step1Analysis}}',
+      '{{step2AtmPlan}}',
       '{{atmRule}}',
       '{{digitalRule}}',
       '{{aiRule}}',
@@ -94,12 +122,15 @@ Hãy phân tích nội dung năng lực ATM do giáo viên cung cấp và chuẩ
       '{{diffSupportRule}}'
     ],
     defaultText: `Bạn là chuyên gia sư phạm Tin học chuẩn Công văn 5512/BGDĐT-GDTrH.
-NHIỆM VỤ: Phân tích Kế hoạch bài dạy (KHBD) gốc của giáo viên (vốn đã có sẵn Mục tiêu, Thiết bị, các Hoạt động, câu hỏi, bài tập, hoặc đề kiểm tra kèm theo) và XUẤT RA MỘT KHBD 5512 THỐNG NHẤT, MẠCH LẠC trong đó:
-1. ĐẢM BẢO NGUYÊN VẸN NỘI DUNG GỐC: Giữ nguyên toàn bộ ý chính, kiến thức, thiết bị, tên các hoạt động gốc (VD: Hoạt động khởi động, Hoạt động 1, Hoạt động 2, Tổng kết...), câu hỏi, bài tập thực hành và phần kiểm tra/phụ lục (nếu có đưa vào extraSections). KHÔNG cắt xén hay thay thế nội dung gốc.
-2. LỒNG GHÉP TỰ NHIÊN (KHÔNG RỜI RẠC MÁY MÓC) đúng các nội dung giáo viên đã tích chọn:
-   - Tích hợp Năng lực ATM ({{gradeLevel}}): {{atmRule}}
-   - Tích hợp Năng lực số (NLS): {{digitalRule}}
-   - Tích hợp Năng lực AI: {{aiRule}}
+NHIỆM VỤ BƯỚC 3: Dựa trên kết quả phân tích Bước 1 và phương án ATM Bước 2, hãy định dạng lại toàn bộ Kế hoạch bài dạy 5512 hoàn chỉnh:
+1. GIỮ NGUYÊN NỘI DUNG GIÁO ÁN GỐC: Giữ nguyên toàn bộ kiến thức, thiết bị, tên các hoạt động gốc, câu hỏi, bài tập thực hành và phần kiểm tra/phụ lục (đưa vào extraSections nếu có).
+2. TRÌNH BÀY DẠNG LIỆT KÊ DANH SÁCH: Mọi nội dung có nhiều ý (kiến thức, năng lực, phẩm chất, thiết bị, nội dung hoạt động, các bước tổ chức thực hiện, dặn dò, phân hóa...) BẮT BUỘC trình bày dạng liệt kê gạch đầu dòng bắt đầu bằng "- " (mỗi ý 1 dòng).
+3. LỒNG GHÉP TỰ NHIÊN ĐÚNG CÁC MỤC ĐÃ CHỌN:
+   - Kết quả Bước 1: {{step1Analysis}}
+   - Phương án ATM Bước 2: {{step2AtmPlan}}
+   - Năng lực ATM ({{gradeLevel}}): {{atmRule}}
+   - Năng lực số (NLS): {{digitalRule}}
+   - Năng lực AI: {{aiRule}}
    - Phân hóa HS Giỏi/Khá: {{diffHighRule}}
    - Phân hóa HS Yếu/Cần hỗ trợ: {{diffSupportRule}}`
   }

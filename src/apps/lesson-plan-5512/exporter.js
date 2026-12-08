@@ -13,7 +13,27 @@ function renderLinesHtml(text) {
     .map((l) => l.trim())
     .filter(Boolean);
   if (!lines.length) return '<p style="margin:4px 0;">—</p>';
-  return lines.map((l) => `<p style="margin:4px 0;">${escapeHtml(l)}</p>`).join('');
+
+  let html = '';
+  let inList = false;
+  for (const line of lines) {
+    const bulletMatch = line.match(/^(?:[-*•+]|\d+[.)])\s+(.+)$/);
+    if (bulletMatch) {
+      if (!inList) {
+        html += '<ul style="margin:4px 0 6px;padding-left:20px;">';
+        inList = true;
+      }
+      html += `<li style="margin:2px 0;">${escapeHtml(bulletMatch[1])}</li>`;
+    } else {
+      if (inList) {
+        html += '</ul>';
+        inList = false;
+      }
+      html += `<p style="margin:4px 0;">${escapeHtml(line)}</p>`;
+    }
+  }
+  if (inList) html += '</ul>';
+  return html;
 }
 
 export function buildStandardTemplatePlan(plan) {
@@ -291,6 +311,12 @@ export async function exportLessonPlanToDocx(plan, palette) {
         ]
       });
 
+    const pListLine = (line, indent = 240) => {
+      const clean = String(line || '').trim();
+      const m = clean.match(/^[-*•+]\s+(.+)$/);
+      return pText(m ? `• ${m[1]}` : clean, { indent, after: 40 });
+    };
+
     const pLabeled = (label, value, indent = 0) =>
       new Paragraph({
         spacing: { after: 80, line: 276 },
@@ -367,10 +393,10 @@ export async function exportLessonPlanToDocx(plan, palette) {
 
     children.push(sectionHeading('I. MỤC TIÊU'));
     children.push(pText('1. Về kiến thức:', { bold: true, after: 40 }));
-    String(plan.objectives?.knowledge || '').split('\n').filter(Boolean).forEach((l) => children.push(pText(l, { indent: 240, after: 40 })));
+    String(plan.objectives?.knowledge || '').split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
 
     children.push(pText('2. Về năng lực:', { bold: true, before: 80, after: 40 }));
-    String(plan.objectives?.competencies || '').split('\n').filter(Boolean).forEach((l) => children.push(pText(l, { indent: 240, after: 40 })));
+    String(plan.objectives?.competencies || '').split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
     if (opts.integrateATM && plan.objectives?.atmCompetency) {
       children.push(calloutBox('🛡️ Năng lực An toàn mạng (ATM): ', plan.objectives.atmCompetency), pText('', { after: 40 }));
     }
@@ -382,10 +408,10 @@ export async function exportLessonPlanToDocx(plan, palette) {
     }
 
     children.push(pText('3. Về phẩm chất:', { bold: true, before: 80, after: 40 }));
-    String(plan.objectives?.qualities || '').split('\n').filter(Boolean).forEach((l) => children.push(pText(l, { indent: 240, after: 40 })));
+    String(plan.objectives?.qualities || '').split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
 
     children.push(sectionHeading('II. THIẾT BỊ DẠY HỌC VÀ HỌC LIỆU'));
-    String(plan.materials || '').split('\n').filter(Boolean).forEach((l) => children.push(pText(l, { indent: 240, after: 40 })));
+    String(plan.materials || '').split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
 
     children.push(sectionHeading('III. TIẾN TRÌNH DẠY HỌC'));
     (plan.activities || []).forEach((act, idx) => {
@@ -393,12 +419,12 @@ export async function exportLessonPlanToDocx(plan, palette) {
       if (act.objective) children.push(pLabeled('a) Mục tiêu: ', act.objective));
       if (act.content) {
         children.push(pText('b) Nội dung:', { bold: true, after: 40 }));
-        String(act.content).split('\n').filter(Boolean).forEach((l) => children.push(pText(l, { indent: 240, after: 40 })));
+        String(act.content).split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
       }
       if (act.product) children.push(pLabeled('c) Sản phẩm: ', act.product));
       if (act.organization) {
         children.push(pText('d) Tổ chức thực hiện:', { bold: true, after: 40 }));
-        String(act.organization).split('\n').filter(Boolean).forEach((l) => children.push(pText(l, { indent: 240, after: 40 })));
+        String(act.organization).split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
       }
       if (opts.integrateATM && act.atmNote) children.push(calloutBox('🛡️ Lồng ghép ATM: ', act.atmNote), pText('', { after: 40 }));
       if ((opts.integrateDigital || opts.integrateAI) && act.digitalOrAiNote) {
@@ -424,7 +450,7 @@ export async function exportLessonPlanToDocx(plan, palette) {
 
     if (plan.homework) {
       children.push(sectionHeading('DẶN DÒ & HƯỚNG DẪN VỀ NHÀ'));
-      String(plan.homework).split('\n').filter(Boolean).forEach((l) => children.push(pText(l, { indent: 240, after: 40 })));
+      String(plan.homework).split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
     }
 
     if (plan.extraSections) {

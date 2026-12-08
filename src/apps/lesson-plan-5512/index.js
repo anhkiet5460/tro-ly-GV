@@ -60,6 +60,31 @@ const SCHEMA_ATM_NORMALIZE = {
   required: ['Khối 10', 'Khối 11', 'Khối 12']
 };
 
+const SCHEMA_STEP1_ANALYSIS = {
+  type: 'OBJECT',
+  properties: {
+    lessonTitle: { type: 'STRING' },
+    duration: { type: 'STRING' },
+    mainTopics: { type: 'STRING' },
+    existingActivities: { type: 'ARRAY', items: { type: 'STRING' } },
+    integrationNotes: { type: 'STRING' }
+  },
+  required: ['lessonTitle', 'duration', 'mainTopics', 'existingActivities', 'integrationNotes']
+};
+
+const SCHEMA_STEP2_ATM = {
+  type: 'OBJECT',
+  properties: {
+    hasMatch: { type: 'BOOLEAN' },
+    matchedTopic: { type: 'STRING' },
+    atmCode: { type: 'STRING' },
+    nlsCode: { type: 'STRING' },
+    reasoning: { type: 'STRING' },
+    integrationPlan: { type: 'STRING' }
+  },
+  required: ['hasMatch', 'matchedTopic', 'atmCode', 'nlsCode', 'reasoning', 'integrationPlan']
+};
+
 const SCHEMA_WOVEN_5512 = {
   type: 'OBJECT',
   properties: {
@@ -389,10 +414,11 @@ export const lessonPlan5512App = {
           </div>
 
           <div class="row-between">
-            <span class="hint">Thông tin giáo viên, lớp, ngày ký, bộ màu và khung ATM được lưu tự động cho các lần sau.</span>
-            <button type="button" class="btn btn-emerald" id="lpBtnGenerate">⚡ Phân tích &amp; Lồng ghép vào KHBD bằng AI</button>
+            <span class="hint">Quy trình 3 bước: (1) Phân tích giáo án gốc → (2) Suy nghĩ tích hợp ATM → (3) Lồng ghép &amp; định dạng danh sách.</span>
+            <button type="button" class="btn btn-emerald" id="lpBtnGenerate">⚡ Thực hiện 3 bước soạn KHBD bằng AI</button>
           </div>
           <div class="alert" id="lpAlert" hidden></div>
+          <div class="alert alert-info" id="lpPipelineSummary" hidden></div>
         </div>
       </div>
 
@@ -413,6 +439,7 @@ export const lessonPlan5512App = {
     `;
 
     const elAlert = container.querySelector('#lpAlert');
+    const elPipelineBox = container.querySelector('#lpPipelineSummary');
     const elAtmAlert = container.querySelector('#lpAtmAlert');
     const elResultPanel = container.querySelector('#lpResultPanel');
     const elPreviewWrap = container.querySelector('#lpPreviewWrap');
@@ -643,7 +670,7 @@ export const lessonPlan5512App = {
       }
     });
 
-    // AI Integration preserving original KHBD
+    // 3-Step AI Pipeline: (1) Analyze original -> (2) Reason ATM -> (3) Weave & Format as lists
     container.querySelector('#lpBtnGenerate').addEventListener('click', async () => {
       syncAdminToPlanAndSave();
       const rawSource = container.querySelector('#lpRawSource').value.trim();
@@ -652,42 +679,86 @@ export const lessonPlan5512App = {
       }
 
       const opts = plan.options;
-      if (!opts.integrateATM && !opts.integrateDigital && !opts.integrateAI && !opts.diffHigh && !opts.diffSupport) {
-        return setAlert(elAlert, 'Hãy tích chọn ít nhất 1 nội dung cần tích hợp thêm (ATM, Năng lực số, AI, hoặc Phân hóa HS).', 'warn');
-      }
+      elPipelineBox.hidden = true;
 
-      setAlert(elAlert, 'AI đang phân tích giáo án gốc và lồng ghép tự nhiên các nội dung đã chọn...', 'info');
       try {
+        // BƯỚC 1: PHÂN TÍCH NỘI DUNG GIÁO ÁN GỐC
+        setAlert(elAlert, 'Bước 1/3: AI đang phân tích nội dung và cấu trúc giáo án gốc...', 'info');
+        const step1 = await callAI({
+          systemPrompt: getPrompt('analyze_khbd_step1'),
+          userPrompt: `Môn: ${plan.subjectName} | Khối: ${plan.gradeLevel}\nNội dung giáo án gốc:\n${rawSource || '(Đọc từ tệp PDF đính kèm)'}`,
+          mediaAttachment,
+          expectJson: true,
+          responseSchema: SCHEMA_STEP1_ANALYSIS,
+          temperature: 0.2,
+          thinkingBudget: 256,
+          maxOutputTokens: 2048
+        });
+
+        // BƯỚC 2: SUY NGHĨ TÍCH HỢP NỘI DUNG ATM (NẾU KHUNG NĂNG LỰC CÓ TÍCH HỢP CHO BÀI HIỆN TẠI)
+        let step2 = {
+          hasMatch: false,
+          matchedTopic: '',
+          atmCode: '',
+          nlsCode: '',
+          reasoning: 'Giáo viên không chọn tích hợp ATM.',
+          integrationPlan: ''
+        };
         const gradeAtmItems = atmFrameworkByGrade[plan.gradeLevel] || [];
-        const atmContext = gradeAtmItems.length
-          ? JSON.stringify(gradeAtmItems, null, 2)
-          : '(Chưa có khung ATM riêng; nếu được chọn hãy lồng ghép chỉ báo An toàn mạng phù hợp với khối và bài học)';
+
+        if (opts.integrateATM) {
+          setAlert(elAlert, `Bước 2/3: AI đang đối chiếu bài học với Khung năng lực ATM (${plan.gradeLevel})...`, 'info');
+          if (!gradeAtmItems.length) {
+            step2.reasoning = `Chưa có dữ liệu Khung ATM cho ${plan.gradeLevel}.`;
+          } else {
+            step2 = await callAI({
+              systemPrompt: getPrompt('think_atm_step2', { gradeLevel: plan.gradeLevel }),
+              userPrompt: `Kết quả phân tích Bước 1:\n${JSON.stringify(step1, null, 2)}\n\nKhung năng lực ATM của ${plan.gradeLevel}:\n${JSON.stringify(gradeAtmItems, null, 2)}`,
+              expectJson: true,
+              responseSchema: SCHEMA_STEP2_ATM,
+              temperature: 0.2,
+              thinkingBudget: 512,
+              maxOutputTokens: 2048
+            });
+          }
+        }
+
+        // Hiển thị tóm tắt Bước 1 & Bước 2 cho giáo viên
+        elPipelineBox.hidden = false;
+        elPipelineBox.innerHTML =
+          `<strong>Kết quả Bước 1 (Phân tích giáo án):</strong> ${escapeHtml(step1.lessonTitle)} (${escapeHtml(step1.duration)}) — ${(step1.existingActivities || []).length} hoạt động gốc.\n` +
+          `<strong>Kết quả Bước 2 (Suy nghĩ tích hợp ATM):</strong> ${
+            step2.hasMatch
+              ? `Khớp "${escapeHtml(step2.matchedTopic)}" (${escapeHtml(step2.atmCode)}). ${escapeHtml(step2.reasoning)}`
+              : `Không có chỉ báo ATM bắt buộc/khuyến khích cho bài này (${escapeHtml(step2.reasoning)}).`
+          }`;
+
+        // BƯỚC 3: BỔ SUNG LỒNG GHÉP & ĐỊNH DẠNG TOÀN BỘ GIÁO ÁN DẠNG DANH SÁCH
+        setAlert(elAlert, 'Bước 3/3: AI đang lồng ghép và định dạng lại toàn bộ giáo án (giữ nguyên nội dung gốc)...', 'info');
+        const effectiveAtm = opts.integrateATM && step2.hasMatch;
 
         const systemPrompt = getPrompt('weave_lesson_plan_5512', {
           gradeLevel: plan.gradeLevel,
-          atmRule: opts.integrateATM
-            ? `CÓ — đối chiếu Khung ATM của ${plan.gradeLevel} để viết atmCompetency (kèm mã ATM nếu khớp bài) trong Mục I.2 và lồng ghép tự nhiên vào hoạt động phù hợp (atmNote + nhắc nhẹ trong organization).`
+          step1Analysis: JSON.stringify(step1),
+          step2AtmPlan: effectiveAtm ? JSON.stringify(step2) : 'Không tích hợp ATM cho bài này.',
+          atmRule: effectiveAtm
+            ? `CÓ — tích hợp theo phương án Bước 2 (${step2.atmCode}): ${step2.integrationPlan}`
             : 'KHÔNG — để chuỗi rỗng "".',
           digitalRule: opts.integrateDigital
-            ? 'CÓ — viết digitalCompetency (kèm mã NLS nếu khớp) trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp.'
+            ? 'CÓ — viết digitalCompetency trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp (dạng gạch đầu dòng "- ").'
             : 'KHÔNG — để chuỗi rỗng "".',
           aiRule: opts.integrateAI
-            ? 'CÓ — viết aiCompetency trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp.'
+            ? 'CÓ — viết aiCompetency trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp (dạng gạch đầu dòng "- ").'
             : 'KHÔNG — để chuỗi rỗng "".',
           diffHighRule: opts.diffHigh
-            ? 'CÓ — bổ sung yêu cầu mở rộng/nâng cao gắn trực tiếp với bài tập gốc trong diffHigh từng hoạt động và differentiationSummary.highAchievers.'
+            ? 'CÓ — bổ sung yêu cầu mở rộng/nâng cao gắn trực tiếp với bài tập gốc trong diffHigh từng hoạt động và differentiationSummary.highAchievers (dạng "- ").'
             : 'KHÔNG — để chuỗi rỗng "".',
           diffSupportRule: opts.diffSupport
-            ? 'CÓ — bổ sung gợi ý từng bước gắn trực tiếp với bài tập gốc trong diffSupport từng hoạt động và differentiationSummary.supportNeeded.'
+            ? 'CÓ — bổ sung gợi ý từng bước gắn trực tiếp với bài tập gốc trong diffSupport từng hoạt động và differentiationSummary.supportNeeded (dạng "- ").'
             : 'KHÔNG — để chuỗi rỗng "".'
         });
 
-        const userPrompt = `Khối: ${plan.gradeLevel} | Môn: ${plan.subjectName} | Lớp: ${plan.classNames}
-Khung năng lực ATM & NLS của ${plan.gradeLevel}:
-${atmContext}
-
-Nội dung KHBD gốc của giáo viên:
-${rawSource || '(Đọc từ tệp PDF đính kèm)'}`;
+        const userPrompt = `Thông tin hành chính: Trường ${plan.schoolName} | ${plan.departmentName} | GV: ${plan.teacherName} | Lớp: ${plan.classNames}\n\nNội dung KHBD gốc cần giữ nguyên:\n${rawSource || '(Đọc từ tệp PDF đính kèm)'}`;
 
         const res = await callAI({
           systemPrompt,
@@ -702,8 +773,8 @@ ${rawSource || '(Đọc từ tệp PDF đính kèm)'}`;
 
         plan.mode = 'woven';
         plan.originalContent = rawSource || '(KHBD đính kèm từ tệp PDF)';
-        plan.lessonTitle = res.lessonTitle || plan.lessonTitle || 'Kế hoạch bài dạy';
-        plan.duration = res.duration || plan.duration || '1 tiết';
+        plan.lessonTitle = res.lessonTitle || step1.lessonTitle || plan.lessonTitle || 'Kế hoạch bài dạy';
+        plan.duration = res.duration || step1.duration || plan.duration || '1 tiết';
         plan.objectives = res.objectives || { knowledge: '', competencies: '', atmCompetency: '', digitalCompetency: '', aiCompetency: '', qualities: '' };
         plan.materials = res.materials || '';
         plan.activities = Array.isArray(res.activities) ? res.activities : [];
@@ -714,7 +785,7 @@ ${rawSource || '(Đọc từ tệp PDF đính kèm)'}`;
         showPreview = true;
         renderPreview();
         await saveLessonPlan(plan);
-        setAlert(elAlert, 'Đã phân tích và lồng ghép tự nhiên vào KHBD (giữ nguyên nội dung gốc) và lưu vào Kho!', 'success');
+        setAlert(elAlert, 'Hoàn tất 3 bước! Đã lồng ghép & định dạng lại toàn bộ KHBD (giữ nguyên nội dung gốc) và lưu vào Kho.', 'success');
       } catch (err) {
         setAlert(elAlert, err.message, 'error');
       }
