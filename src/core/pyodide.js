@@ -1,0 +1,330 @@
+// ============================================================================
+// LAZY PYODIDE (PYTHON WEBASSEMBLY) ENGINE FOR TEST CASE GENERATION
+// ============================================================================
+
+let pyodideInstance = null;
+let pyodideLoadingPromise = null;
+
+export function normalizeVnojCode(rawCode) {
+  let clean = String(rawCode || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, '');
+
+  if (clean.startsWith('thptdd_')) {
+    const suffix = clean.slice(7).replace(/^_+|_+$/g, '') || 'bai1';
+    return `thptdd_${suffix}`;
+  }
+  clean = clean.replace(/^_+|_+$/g, '') || 'bai1';
+  return `thptdd_${clean}`;
+}
+
+export function toThemisCode(vnojCode) {
+  const norm = normalizeVnojCode(vnojCode);
+  return norm.replace(/^thptdd_/, '').toUpperCase() || 'BAI1';
+}
+
+export function extractSamplesFromVnojMarkdown(mdText) {
+  const src = String(mdText || '').replace(/\r\n/g, '\n');
+  const samples = [];
+  const regex =
+    /#{2,3}\s*Sample Input\s*\d*[^\n]*\n+\s*```[^\n]*\n([\s\S]*?)```\s*\n+#{2,3}\s*Sample Output\s*\d*[^\n]*\n+\s*```[^\n]*\n([\s\S]*?)```/gi;
+  let m;
+  while ((m = regex.exec(src)) !== null) {
+    samples.push({
+      input: m[1].replace(/^\n+|\n+$/g, ''),
+      output: m[2].replace(/^\n+|\n+$/g, '')
+    });
+  }
+  return samples;
+}
+
+export function normalizePythonSource(code) {
+  return String(code || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/^```(?:python|py)?\s*\n?/i, '')
+    .replace(/\n?```\s*$/, '')
+    .trim();
+}
+
+function cleanPyodideError(err) {
+  const msg = String(err?.message || err || 'Lỗi Python không xác định');
+  const lines = msg.split('\n');
+  return lines.slice(-6).join('\n');
+}
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) return resolve();
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(`Không thể tải ${src}`));
+    document.head.appendChild(s);
+  });
+}
+
+export async function ensurePyodide(onStatus = () => {}) {
+  if (pyodideInstance) return pyodideInstance;
+  if (pyodideLoadingPromise) return pyodideLoadingPromise;
+
+  pyodideLoadingPromise = (async () => {
+    onStatus('Đang tải trình chạy Python WebAssembly (chỉ tải 1 lần ~8MB)...');
+    if (typeof window.loadPyodide !== 'function') {
+      await loadScriptOnce('https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js');
+    }
+    pyodideInstance = await window.loadPyodide({
+      indexURL: 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/'
+    });
+
+    await pyodideInstance.runPythonAsync(String.raw`
+import io, os, re, sys, random, math, string, itertools, collections, bisect, heapq, inspect, time
+
+def _ct_run_solution(sol_code: str, inp_text: str, default_code: str = "BAI1"):
+    inp_files = set(re.findall(r'[\x22\x27]([A-Za-z0-9_.-]+\.(?:inp|in))[\x22\x27]', sol_code, flags=re.IGNORECASE))
+    out_files = list(dict.fromkeys(re.findall(r'[\x22\x27]([A-Za-z0-9_.-]+\.out)[\x22\x27]', sol_code, flags=re.IGNORECASE)))
+    if default_code:
+        inp_files.add(f"{default_code}.INP")
+        if f"{default_code}.OUT" not in out_files:
+            out_files.append(f"{default_code}.OUT")
+
+    for fn in inp_files:
+        for variant in {fn, fn.upper(), fn.lower()}:
+            with open(variant, "w", encoding="utf-8") as f:
+                f.write(inp_text)
+    for fn in out_files:
+        for variant in {fn, fn.upper(), fn.lower()}:
+            if os.path.exists(variant):
+                os.remove(variant)
+
+    old_stdin, old_stdout = sys.stdin, sys.stdout
+    in_buf = io.StringIO(inp_text)
+    out_buf = io.StringIO()
+    sys.stdin = in_buf
+    sys.stdout = out_buf
+    ns = {"__name__": "__main__"}
+    t0 = time.perf_counter()
+    try:
+        exec(compile(sol_code, "<solution.py>", "exec"), ns)
+    except SystemExit:
+        pass
+    finally:
+        if sys.stdout is not out_buf and sys.stdout is not old_stdout:
+            try:
+                sys.stdout.flush()
+                sys.stdout.close()
+            except Exception:
+                pass
+        if sys.stdin is not in_buf and sys.stdin is not old_stdin:
+            try:
+                sys.stdin.close()
+            except Exception:
+                pass
+        sys.stdin, sys.stdout = old_stdin, old_stdout
+    elapsed = round((time.perf_counter() - t0) * 1000, 1)
+
+    result_out = out_buf.getvalue()
+    if not result_out.strip() and out_files:
+        for fn in out_files:
+            for variant in (fn, fn.upper(), fn.lower()):
+                if os.path.exists(variant):
+                    with open(variant, "r", encoding="utf-8") as f:
+                        txt = f.read()
+                    if txt.strip():
+                        result_out = txt
+                        break
+            if result_out.strip():
+                break
+    return result_out, elapsed
+
+def _ct_call_generator(gen_ns, ctype, params, local_idx, seed):
+    fn = gen_ns["generate_input"]
+    rng = random.Random(seed)
+    random.seed(seed)
+    sig = inspect.signature(fn)
+    n_params = len(sig.parameters)
+    has_varargs = any(p.kind == inspect.Parameter.VAR_POSITIONAL for p in sig.parameters.values())
+    if has_varargs or n_params >= 4:
+        res = fn(ctype, params, local_idx, rng)
+    elif n_params == 3:
+        res = fn(ctype, params, local_idx)
+    elif n_params == 2:
+        res = fn(ctype, params)
+    elif n_params == 1:
+        res = fn(ctype)
+    else:
+        res = fn()
+    if isinstance(res, (list, tuple)):
+        res = "\n".join(map(str, res))
+    else:
+        res = str(res)
+    if not res.endswith("\n"):
+        res += "\n"
+    return res
+`);
+    return pyodideInstance;
+  })();
+
+  try {
+    return await pyodideLoadingPromise;
+  } catch (err) {
+    pyodideLoadingPromise = null;
+    throw err;
+  }
+}
+
+export async function generateTestSuiteInBrowser({ problem, testPlan, generatorScript, onStatus = () => {} }) {
+  if (!window.JSZip) throw new Error('Thư viện JSZip chưa sẵn sàng.');
+  if (!testPlan?.length) throw new Error('Bảng mô tả Test Case đang trống.');
+  if (!generatorScript?.trim()) throw new Error('Chưa có script Python sinh Input.');
+
+  const solPy = normalizePythonSource(problem.solutionCodePy || '').trim();
+  const cleanGenScript = normalizePythonSource(generatorScript);
+  if (!solPy) {
+    throw new Error('Bài toán chưa có lời giải Python 3 tham chiếu (hãy mở mục Lời giải tham chiếu ở Bước 1).');
+  }
+
+  const py = await ensurePyodide(onStatus);
+  const vnojCode = normalizeVnojCode(problem.code || 'thptdd_bai1');
+  const themisCode = toThemisCode(vnojCode);
+  const samples = extractSamplesFromVnojMarkdown(problem.content || '');
+
+  onStatus('Đang kiểm tra script sinh dữ liệu đầu vào...');
+  py.globals.set('_ct_gen_code', cleanGenScript);
+  try {
+    await py.runPythonAsync(`
+_ct_gen_ns = {
+    "random": random, "math": math, "string": string,
+    "itertools": itertools, "collections": collections,
+    "bisect": bisect, "heapq": heapq
+}
+exec(compile(_ct_gen_code, "<generator.py>", "exec"), _ct_gen_ns)
+if "generate_input" not in _ct_gen_ns:
+    raise RuntimeError("Script sinh test thiếu hàm def generate_input(case_type, params, index_in_row, rng)")
+`);
+  } catch (err) {
+    throw new Error(`Lỗi trong Script sinh test:\n${cleanPyodideError(err)}`);
+  }
+
+  const cases = [];
+  let globalIdx = 0;
+  let maxTimeMs = 0;
+  const totalExpected = testPlan.reduce((s, r) => s + Math.max(1, Number(r.count) || 1), 0);
+
+  for (let rowIdx = 0; rowIdx < testPlan.length; rowIdx++) {
+    const row = testPlan[rowIdx];
+    const count = Math.max(1, Math.min(50, Number(row.count) || 1));
+    const ctype = String(row.type || 'random').trim();
+    const params = String(row.params || row.description || '').trim();
+    const group = String(row.group || 'Subtask 1').trim() || 'Subtask 1';
+    const points = Number(row.points) || 0;
+    const desc = String(row.description || '').trim();
+
+    for (let li = 0; li < count; li++) {
+      globalIdx++;
+      onStatus(`Đang sinh & chạy Test ${globalIdx}/${totalExpected} (${group})...`);
+      await new Promise((r) => setTimeout(r, 0));
+
+      let inputText = '';
+      if (ctype.toLowerCase() === 'sample' && li < samples.length) {
+        inputText = String(samples[li].input || '').trim() + '\n';
+      } else {
+        py.globals.set('_ct_arg_type', ctype);
+        py.globals.set('_ct_arg_params', params);
+        py.globals.set('_ct_arg_li', li);
+        py.globals.set('_ct_arg_seed', 202600 + globalIdx * 997 + rowIdx * 31);
+        try {
+          inputText = String(
+            await py.runPythonAsync('_ct_call_generator(_ct_gen_ns, _ct_arg_type, _ct_arg_params, _ct_arg_li, _ct_arg_seed)')
+          );
+        } catch (err) {
+          throw new Error(`Lỗi khi sinh Input Test ${globalIdx} (${group}):\n${cleanPyodideError(err)}`);
+        }
+      }
+
+      py.globals.set('_ct_sol_code', solPy);
+      py.globals.set('_ct_inp_text', inputText);
+      py.globals.set('_ct_themis_code', themisCode);
+      let outputText = '';
+      let ms = 0;
+      try {
+        const outProxy = await py.runPythonAsync('_ct_run_solution(_ct_sol_code, _ct_inp_text, _ct_themis_code)');
+        [outputText, ms] = outProxy.toJs();
+        outProxy.destroy();
+      } catch (err) {
+        throw new Error(`Lỗi khi chạy lời giải Python ở Test ${globalIdx}:\n${cleanPyodideError(err)}`);
+      }
+
+      outputText = String(outputText || '');
+      if (outputText && !outputText.endsWith('\n')) outputText += '\n';
+      maxTimeMs = Math.max(maxTimeMs, ms);
+
+      cases.push({
+        index: globalIdx,
+        group,
+        groupPoints: points,
+        type: ctype,
+        description: desc,
+        inputText,
+        outputText,
+        timeMs: ms,
+        bytes: inputText.length + outputText.length
+      });
+    }
+  }
+
+  // Package Themis ZIP
+  const zThemis = new window.JSZip();
+  const tRoot = zThemis.folder(themisCode);
+  cases.forEach((c) => {
+    const folderName = `Test${String(c.index).padStart(2, '0')}`;
+    const f = tRoot.folder(folderName);
+    f.file(`${themisCode}.INP`, c.inputText);
+    f.file(`${themisCode}.OUT`, c.outputText);
+  });
+  const themisBlob = await zThemis.generateAsync({ type: 'blob' });
+
+  // Package VNOJ ZIP
+  const zVnoj = new window.JSZip();
+  const groupBuckets = new Map();
+  cases.forEach((c) => {
+    if (!groupBuckets.has(c.group)) groupBuckets.set(c.group, { points: c.groupPoints, items: [] });
+    groupBuckets.get(c.group).items.push(c);
+  });
+  const initLines = [
+    `archive: ${vnojCode}.zip`,
+    'test_cases:'
+  ];
+  cases.forEach((c) => {
+    const pad = String(c.index).padStart(2, '0');
+    zVnoj.file(`${pad}.in`, c.inputText);
+    zVnoj.file(`${pad}.out`, c.outputText);
+  });
+  for (const [grpName, grpData] of groupBuckets.entries()) {
+    const pts = grpData.points || Math.round((100 / Math.max(1, groupBuckets.size)));
+    initLines.push(`  - points: ${pts}`);
+    initLines.push(`    batched:`);
+    grpData.items.forEach((c) => {
+      const pad = String(c.index).padStart(2, '0');
+      initLines.push(`      - {in: ${pad}.in, out: ${pad}.out}`);
+    });
+  }
+  const initYml = initLines.join('\n') + '\n';
+  zVnoj.file('init.yml', initYml);
+  zVnoj.file('statement.md', problem.content || '');
+  const vnojBlob = await zVnoj.generateAsync({ type: 'blob' });
+
+  return {
+    vnojCode,
+    themisCode,
+    cases,
+    maxTimeMs,
+    initYml,
+    themisBlob,
+    vnojBlob
+  };
+}

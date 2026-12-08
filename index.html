@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trợ Lý Giảng Dạy — Không Gian Làm Việc Cá Nhân</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231D4ED8' stroke-width='2'%3E%3Crect x='3' y='3' width='8' height='8' rx='1' fill='%231D4ED8'/%3E%3Crect x='13' y='3' width='8' height='8' rx='1'/%3E%3Crect x='3' y='13' width='8' height='8' rx='1'/%3E%3Crect x='13' y='13' width='8' height='8' rx='1'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500;600&family=Lexend:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/styles/github.min.css" />
+  <link rel="stylesheet" href="./styles/main.css" />
+  <link rel="stylesheet" href="./styles/apps.css" />
+</head>
+<body>
+  <!-- Persistent Workspace Top Bar -->
+  <header class="ws-topbar">
+    <div class="ws-topbar-inner">
+      <div class="ws-brand-group">
+        <button type="button" class="ws-brand-btn" id="btnGoHome" title="Về lưới ứng dụng">
+          <span class="ws-grid-mark" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+          </span>
+          <span class="ws-brand-name">Không Gian Giáo Viên</span>
+        </button>
+        <span class="ws-breadcrumb-sep" id="breadcrumbSep" hidden>/</span>
+        <span class="ws-active-title" id="activeAppTitle" hidden></span>
+      </div>
+
+      <nav class="ws-quick-nav" id="quickNavTabs" aria-label="Chuyển nhanh ứng dụng"></nav>
+
+      <div class="ws-topbar-actions">
+        <button type="button" class="ws-api-pill" id="btnTopSettings" title="Cấu hình API Key & Hồ sơ giáo viên">
+          <span class="ws-status-dot" id="apiStatusDot"></span>
+          <span id="apiStatusLabel">Cấu hình API</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Graph-Paper Canvas -->
+  <main class="ws-canvas" id="wsCanvas">
+    <!-- Square-Grid App Launcher View -->
+    <section class="ws-home" id="wsHomeView">
+      <div class="ws-home-header">
+        <div>
+          <h1 class="ws-home-title">Bảng điều khiển giảng dạy</h1>
+          <p class="ws-home-sub" id="homeTeacherGreeting">Chọn một mô-đun trên lưới để bắt đầu làm việc. Tất cả công cụ dùng chung một API Key.</p>
+        </div>
+        <div class="ws-home-meta">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnHomeOpenSettings">⚙ Cấu hình API &amp; Hồ sơ</button>
+        </div>
+      </div>
+
+      <!-- The Square-Grid App Tiles -->
+      <div class="ws-square-grid" id="appSquareGrid"></div>
+    </section>
+
+    <!-- Active App Mount Container -->
+    <section class="ws-app-stage" id="wsAppStage" hidden>
+      <div class="ws-stage-bar">
+        <button type="button" class="btn btn-ghost btn-sm" id="btnBackToGrid">← Quay lại lưới ứng dụng</button>
+        <div class="ws-stage-actions" id="stageActions"></div>
+      </div>
+      <div id="appMountPoint"></div>
+    </section>
+  </main>
+
+  <!-- Shared Modal -->
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal-dialog" id="modalDialog" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modalTitle">Chi tiết</h3>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseModal" aria-label="Đóng">✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- Clean Academic A4 Print Root (PDF Export for Lesson Plans & Student Reports) -->
+  <div id="printRoot" class="print-root"></div>
+
+  <!-- External CDN Libraries -->
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/highlight.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
+
+  <!-- Modular App Entry -->
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
