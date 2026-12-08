@@ -23,7 +23,8 @@ const elGreeting = document.getElementById('homeTeacherGreeting');
 
 function updateApiIndicator(cfg = getConfig()) {
   const ok = hasApiKey(cfg);
-  const labelText = ok ? `${cfg.provider.toUpperCase()} · ${cfg.model || 'Đã kết nối'}` : 'Chưa cấu hình API Key';
+  const teacherShort = cfg.defaultTeacher ? cfg.defaultTeacher : 'Cấu hình GV';
+  const labelText = ok ? `${teacherShort} · API ✓` : `${teacherShort} · Chưa có API`;
   [elApiDot, elStageApiDot].forEach((d) => d && d.classList.toggle('connected', ok));
   [elApiLabel, elStageApiLabel].forEach((l) => l && (l.textContent = labelText));
 
@@ -41,7 +42,8 @@ async function renderSquareGrid() {
     counts = { problems: p.length, sessions: s.length, lessonPlans: l.length };
   } catch (_) {}
 
-  const tilesHtml = APP_REGISTRY.map((app) => {
+  const visibleApps = APP_REGISTRY.filter((app) => app.showInGrid !== false);
+  const tilesHtml = visibleApps.map((app) => {
     let badgeText = app.badge;
     if (app.id === 'vault') {
       const total = counts.problems + counts.sessions + counts.lessonPlans;

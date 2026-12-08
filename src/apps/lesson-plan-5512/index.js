@@ -59,48 +59,72 @@ const SCHEMA_ATM_NORMALIZE = {
   required: ['Khối 10', 'Khối 11', 'Khối 12']
 };
 
-const SCHEMA_PRESERVING_INTEGRATION = {
+const SCHEMA_WOVEN_5512 = {
   type: 'OBJECT',
   properties: {
     lessonTitle: { type: 'STRING' },
     duration: { type: 'STRING' },
-    atmObjective: { type: 'STRING' },
-    digitalObjective: { type: 'STRING' },
-    aiObjective: { type: 'STRING' },
-    activityAdditions: {
+    objectives: {
+      type: 'OBJECT',
+      properties: {
+        knowledge: { type: 'STRING' },
+        competencies: { type: 'STRING' },
+        atmCompetency: { type: 'STRING' },
+        digitalCompetency: { type: 'STRING' },
+        aiCompetency: { type: 'STRING' },
+        qualities: { type: 'STRING' }
+      },
+      required: ['knowledge', 'competencies', 'atmCompetency', 'digitalCompetency', 'aiCompetency', 'qualities']
+    },
+    materials: { type: 'STRING' },
+    activities: {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
         properties: {
-          targetActivity: { type: 'STRING' },
-          atmIntegration: { type: 'STRING' },
-          digitalIntegration: { type: 'STRING' },
-          aiIntegration: { type: 'STRING' },
+          name: { type: 'STRING' },
+          objective: { type: 'STRING' },
+          content: { type: 'STRING' },
+          product: { type: 'STRING' },
+          organization: { type: 'STRING' },
+          atmNote: { type: 'STRING' },
+          digitalOrAiNote: { type: 'STRING' },
           diffHigh: { type: 'STRING' },
           diffSupport: { type: 'STRING' }
         },
         required: [
-          'targetActivity',
-          'atmIntegration',
-          'digitalIntegration',
-          'aiIntegration',
+          'name',
+          'objective',
+          'content',
+          'product',
+          'organization',
+          'atmNote',
+          'digitalOrAiNote',
           'diffHigh',
           'diffSupport'
         ]
       }
     },
-    diffHighSummary: { type: 'STRING' },
-    diffSupportSummary: { type: 'STRING' }
+    differentiationSummary: {
+      type: 'OBJECT',
+      properties: {
+        highAchievers: { type: 'STRING' },
+        supportNeeded: { type: 'STRING' }
+      },
+      required: ['highAchievers', 'supportNeeded']
+    },
+    homework: { type: 'STRING' },
+    extraSections: { type: 'STRING' }
   },
   required: [
     'lessonTitle',
     'duration',
-    'atmObjective',
-    'digitalObjective',
-    'aiObjective',
-    'activityAdditions',
-    'diffHighSummary',
-    'diffSupportSummary'
+    'objectives',
+    'materials',
+    'activities',
+    'differentiationSummary',
+    'homework',
+    'extraSections'
   ]
 };
 
@@ -354,7 +378,7 @@ export const lessonPlan5512App = {
           <div class="media-bar" id="lpMediaBar" hidden></div>
           <div class="field">
             <div class="field-head">
-              <label for="lpRawSource">Kế hoạch bài dạy gốc <span class="hint">(Giữ nguyên nội dung gốc, chỉ tích hợp thêm các mục đã chọn ở trên)</span></label>
+              <label for="lpRawSource">Kế hoạch bài dạy gốc <span class="hint">(Hệ thống phân tích cấu trúc sẵn có, giữ nguyên nội dung cốt lõi và lồng ghép tự nhiên các mục đã chọn)</span></label>
               <label class="btn btn-primary btn-sm" style="cursor:pointer;">
                 📎 Đính kèm KHBD (.docx / .pdf / .txt)
                 <input type="file" id="lpFileInput" accept=".docx,.pdf,.txt,.md" hidden />
@@ -365,7 +389,7 @@ export const lessonPlan5512App = {
 
           <div class="row-between">
             <span class="hint">Thông tin giáo viên, lớp, ngày ký, bộ màu và khung ATM được lưu tự động cho các lần sau.</span>
-            <button type="button" class="btn btn-emerald" id="lpBtnGenerate">⚡ Tích hợp vào KHBD gốc bằng AI</button>
+            <button type="button" class="btn btn-emerald" id="lpBtnGenerate">⚡ Phân tích &amp; Lồng ghép vào KHBD bằng AI</button>
           </div>
           <div class="alert" id="lpAlert" hidden></div>
         </div>
@@ -457,7 +481,7 @@ export const lessonPlan5512App = {
       elPreviewTitle.textContent =
         plan.mode === 'template'
           ? 'Xem trước Mẫu giáo án chuẩn (Theo cấu hình hiện tại)'
-          : 'Xem trước KHBD đã tích hợp (Giữ nguyên nội dung gốc)';
+          : 'Xem trước KHBD 5512 (Đã lồng ghép tự nhiên trên nền giáo án gốc)';
       elPreviewWrap.innerHTML = buildLessonPlanPreviewHtml(targetPlan, pal);
     };
 
@@ -632,28 +656,28 @@ export const lessonPlan5512App = {
         return setAlert(elAlert, 'Hãy tích chọn ít nhất 1 nội dung cần tích hợp thêm (ATM, Năng lực số, AI, hoặc Phân hóa HS).', 'warn');
       }
 
-      setAlert(elAlert, 'AI đang phân tích KHBD gốc & đối chiếu khung năng lực để tích hợp (giữ nguyên nội dung gốc)...', 'info');
+      setAlert(elAlert, 'AI đang phân tích giáo án gốc và lồng ghép tự nhiên các nội dung đã chọn...', 'info');
       try {
         const gradeAtmItems = atmFrameworkByGrade[plan.gradeLevel] || [];
         const atmContext = gradeAtmItems.length
           ? JSON.stringify(gradeAtmItems, null, 2)
-          : '(Chưa cấu hình khung ATM chi tiết; nếu được chọn hãy đề xuất chỉ báo ATM phù hợp với khối lớp và bài học)';
+          : '(Chưa có khung ATM riêng; nếu được chọn hãy lồng ghép chỉ báo An toàn mạng phù hợp với khối và bài học)';
 
-        const systemPrompt = `Bạn là trợ lý sư phạm chuyên tích hợp nội dung vào Kế hoạch bài dạy (Công văn 5512).
-NGUYÊN TẮC TUYỆT ĐỐI:
-- KHÔNG viết lại hay sửa đổi nội dung KHBD gốc của giáo viên. Hệ thống sẽ giữ nguyên toàn bộ nội dung KHBD gốc.
-- Bạn CHỈ phân tích KHBD gốc và tạo ra CÁC PHẦN BỔ SUNG TÍCH HỢP đúng với những mục giáo viên đã tích chọn:
-  1. Tích hợp Năng lực ATM (${plan.gradeLevel}): ${opts.integrateATM ? 'CÓ — đối chiếu chặt chẽ với Khung năng lực ATM đã cấu hình cho ' + plan.gradeLevel + ' bên dưới để viết atmObjective và atmIntegration gắn vào từng hoạt động phù hợp.' : 'KHÔNG — để chuỗi rỗng "".'}
-  2. Tích hợp Năng lực số: ${opts.integrateDigital ? 'CÓ — viết digitalObjective và digitalIntegration gắn vào hoạt động phù hợp.' : 'KHÔNG — để chuỗi rỗng "".'}
-  3. Tích hợp Năng lực AI: ${opts.integrateAI ? 'CÓ — viết aiObjective và aiIntegration gắn vào hoạt động phù hợp.' : 'KHÔNG — để chuỗi rỗng "".'}
-  4. Phân hóa Học sinh Giỏi/Khá: ${opts.diffHigh ? 'CÓ — viết diffHigh cho hoạt động và diffHighSummary.' : 'KHÔNG — để chuỗi rỗng "".'}
-  5. Phân hóa Học sinh Yếu: ${opts.diffSupport ? 'CÓ — viết diffSupport cho hoạt động và diffSupportSummary.' : 'KHÔNG — để chuỗi rỗng "".'}`;
+        const systemPrompt = `Bạn là chuyên gia sư phạm Tin học chuẩn Công văn 5512/BGDĐT-GDTrH.
+NHIỆM VỤ: Phân tích Kế hoạch bài dạy (KHBD) gốc của giáo viên (vốn đã có sẵn Mục tiêu, Thiết bị, các Hoạt động, câu hỏi, bài tập, hoặc đề kiểm tra kèm theo) và XUẤT RA MỘT KHBD 5512 THỐNG NHẤT, MẠCH LẠC trong đó:
+1. ĐẢM BẢO NGUYÊN VẸN NỘI DUNG GỐC: Giữ nguyên toàn bộ ý chính, kiến thức, thiết bị, tên các hoạt động gốc (VD: Hoạt động khởi động, Hoạt động 1, Hoạt động 2, Tổng kết...), câu hỏi, bài tập thực hành và phần kiểm tra/phụ lục (nếu có đưa vào extraSections). KHÔNG cắt xén hay thay thế nội dung gốc.
+2. LỒNG GHÉP TỰ NHIÊN (KHÔNG RỜI RẠC MÁY MÓC) đúng các nội dung giáo viên đã tích chọn:
+   - Tích hợp Năng lực ATM (${plan.gradeLevel}): ${opts.integrateATM ? 'CÓ — đối chiếu Khung ATM của ' + plan.gradeLevel + ' để viết atmCompetency (kèm mã ATM nếu khớp bài) trong Mục I.2 và lồng ghép tự nhiên vào hoạt động phù hợp (atmNote + nhắc nhẹ trong organization).' : 'KHÔNG — để chuỗi rỗng "".'}
+   - Tích hợp Năng lực số (NLS): ${opts.integrateDigital ? 'CÓ — viết digitalCompetency (kèm mã NLS nếu khớp) trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp.' : 'KHÔNG — để chuỗi rỗng "".'}
+   - Tích hợp Năng lực AI: ${opts.integrateAI ? 'CÓ — viết aiCompetency trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp.' : 'KHÔNG — để chuỗi rỗng "".'}
+   - Phân hóa HS Giỏi/Khá: ${opts.diffHigh ? 'CÓ — bổ sung yêu cầu mở rộng/nâng cao gắn trực tiếp với bài tập gốc trong diffHigh từng hoạt động và differentiationSummary.highAchievers.' : 'KHÔNG — để chuỗi rỗng "".'}
+   - Phân hóa HS Yếu/Cần hỗ trợ: ${opts.diffSupport ? 'CÓ — bổ sung gợi ý từng bước gắn trực tiếp với bài tập gốc trong diffSupport từng hoạt động và differentiationSummary.supportNeeded.' : 'KHÔNG — để chuỗi rỗng "".'}`;
 
         const userPrompt = `Khối: ${plan.gradeLevel} | Môn: ${plan.subjectName} | Lớp: ${plan.classNames}
-Khung năng lực ATM của ${plan.gradeLevel}:
+Khung năng lực ATM & NLS của ${plan.gradeLevel}:
 ${atmContext}
 
-Nội dung KHBD gốc cần giữ nguyên:
+Nội dung KHBD gốc của giáo viên:
 ${rawSource || '(Đọc từ tệp PDF đính kèm)'}`;
 
         const res = await callAI({
@@ -661,29 +685,27 @@ ${rawSource || '(Đọc từ tệp PDF đính kèm)'}`;
           userPrompt,
           mediaAttachment,
           expectJson: true,
-          responseSchema: SCHEMA_PRESERVING_INTEGRATION,
+          responseSchema: SCHEMA_WOVEN_5512,
           temperature: 0.25,
           thinkingBudget: 512,
-          maxOutputTokens: 6144
+          maxOutputTokens: 8192
         });
 
-        plan.mode = 'preserving';
+        plan.mode = 'woven';
         plan.originalContent = rawSource || '(KHBD đính kèm từ tệp PDF)';
         plan.lessonTitle = res.lessonTitle || plan.lessonTitle || 'Kế hoạch bài dạy';
-        plan.duration = res.duration || plan.duration || '2 tiết';
-        plan.integrations = {
-          atmObjective: res.atmObjective || '',
-          digitalObjective: res.digitalObjective || '',
-          aiObjective: res.aiObjective || '',
-          activityAdditions: Array.isArray(res.activityAdditions) ? res.activityAdditions : [],
-          diffHighSummary: res.diffHighSummary || '',
-          diffSupportSummary: res.diffSupportSummary || ''
-        };
+        plan.duration = res.duration || plan.duration || '1 tiết';
+        plan.objectives = res.objectives || { knowledge: '', competencies: '', atmCompetency: '', digitalCompetency: '', aiCompetency: '', qualities: '' };
+        plan.materials = res.materials || '';
+        plan.activities = Array.isArray(res.activities) ? res.activities : [];
+        plan.differentiationSummary = res.differentiationSummary || { highAchievers: '', supportNeeded: '' };
+        plan.homework = res.homework || '';
+        plan.extraSections = res.extraSections || '';
 
         showPreview = true;
         renderPreview();
         await saveLessonPlan(plan);
-        setAlert(elAlert, 'Đã tích hợp xong các nội dung đã chọn (giữ nguyên KHBD gốc) và lưu vào Kho!', 'success');
+        setAlert(elAlert, 'Đã phân tích và lồng ghép tự nhiên vào KHBD (giữ nguyên nội dung gốc) và lưu vào Kho!', 'success');
       } catch (err) {
         setAlert(elAlert, err.message, 'error');
       }

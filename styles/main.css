@@ -177,13 +177,13 @@ html, body {
 .ws-api-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 6px 12px;
+  padding: 5px 10px;
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ink);
   cursor: pointer;
@@ -191,6 +191,10 @@ html, body {
 }
 .ws-api-pill:hover {
   border-color: var(--cobalt);
+}
+.ws-pill-compact {
+  padding: 4px 9px;
+  font-size: 11.5px;
 }
 
 .ws-status-dot {

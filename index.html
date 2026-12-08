@@ -11,8 +11,8 @@
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/styles/github.min.css" />
-  <link rel="stylesheet" href="./styles/main.css" />
-  <link rel="stylesheet" href="./styles/apps.css" />
+  <link rel="stylesheet" href="./styles/main.css?v=20261208" />
+  <link rel="stylesheet" href="./styles/apps.css?v=20261208" />
 </head>
 <body>
   <!-- Main Graph-Paper Canvas (Topbar removed per user request) -->
@@ -25,9 +25,9 @@
           <p class="ws-home-sub" id="homeTeacherGreeting">Chọn một mô-đun trên lưới để bắt đầu làm việc. Tất cả công cụ dùng chung một API Key.</p>
         </div>
         <div class="ws-home-meta inline-actions">
-          <button type="button" class="ws-api-pill" id="btnHomeApiPill" title="Cấu hình API Key & Hồ sơ giáo viên">
+          <button type="button" class="ws-api-pill ws-pill-compact" id="btnHomeApiPill" title="Cấu hình Giáo viên &amp; API Key dùng chung">
             <span class="ws-status-dot" id="apiStatusDot"></span>
-            <span id="apiStatusLabel">Cấu hình API</span>
+            <span id="apiStatusLabel">⚙ Cấu hình GV &amp; API</span>
           </button>
         </div>
       </div>
@@ -82,6 +82,6 @@
   <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 
   <!-- Modular App Entry -->
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="./src/main.js?v=20261208"></script>
 </body>
 </html>

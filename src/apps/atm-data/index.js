@@ -166,7 +166,7 @@ export const atmDataApp = {
     container.querySelector('#atmBtnUseSampleKhbd').addEventListener('click', () => {
       ctx.navigate('lesson-plan-5512', {
         lessonPlan: {
-          mode: 'preserving',
+          mode: 'template',
           gradeLevel: 'Khối 11',
           classNames: '11',
           subjectName: 'Tin học',

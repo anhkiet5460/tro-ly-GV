@@ -66,21 +66,8 @@ export const APP_REGISTRY = [
     module: vaultApp
   },
   {
-    id: 'settings',
-    code: '05',
-    title: 'Cấu hình API & Hồ sơ GV',
-    shortDesc: 'Thiết lập 1 API Key dùng chung cho toàn bộ ứng dụng, thông tin giáo viên mặc định và sao lưu dữ liệu (.json).',
-    icon: '⚙️',
-    accent: '#B45309',
-    softBg: '#FFFBEB',
-    badge: 'Dùng chung',
-    isNew: false,
-    ctaText: 'Mở cài đặt →',
-    module: settingsApp
-  },
-  {
     id: 'atm-data',
-    code: '06',
+    code: '05',
     title: 'Dữ liệu Khung ATM & Mẫu',
     shortDesc: 'Kho dữ liệu chuẩn hóa Khung năng lực An toàn mạng (ATM) & Năng lực số (NLS) Khối 10, 11, 12 và giáo án mẫu.',
     icon: '🛡️',
@@ -90,6 +77,20 @@ export const APP_REGISTRY = [
     isNew: true,
     ctaText: 'Xem & chỉnh dữ liệu →',
     module: atmDataApp
+  },
+  {
+    id: 'settings',
+    code: '99',
+    title: 'Cấu hình API & Hồ sơ GV',
+    shortDesc: 'Thiết lập 1 API Key dùng chung cho toàn bộ ứng dụng, thông tin giáo viên mặc định và sao lưu dữ liệu (.json).',
+    icon: '⚙️',
+    accent: '#B45309',
+    softBg: '#FFFBEB',
+    badge: 'Dùng chung',
+    isNew: false,
+    showInGrid: false,
+    ctaText: 'Mở cài đặt →',
+    module: settingsApp
   }
 ];
 
