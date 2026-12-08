@@ -42,10 +42,20 @@ export const DEFAULT_CONFIG = {
   // 5512 Lesson Plan saved preferences
   lessonPaletteId: 'navy-academic',
   lessonSignDate: '',
+  lessonGrade: 'Khối 10',
+  lessonIntegrateATM: true,
   lessonIntegrateDigital: true,
   lessonIntegrateAI: true,
   lessonDiffHigh: true,
-  lessonDiffSupport: true
+  lessonDiffSupport: true,
+
+  // ATM Competency Framework (configured once, normalized per grade & lesson)
+  atmFrameworkRaw: '',
+  atmFrameworkByGrade: {
+    'Khối 10': [],
+    'Khối 11': [],
+    'Khối 12': []
+  }
 };
 
 const listeners = new Set();

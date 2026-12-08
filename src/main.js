@@ -14,36 +14,24 @@ const elHomeView = document.getElementById('wsHomeView');
 const elAppStage = document.getElementById('wsAppStage');
 const elMountPoint = document.getElementById('appMountPoint');
 const elSquareGrid = document.getElementById('appSquareGrid');
-const elQuickNav = document.getElementById('quickNavTabs');
-const elBreadcrumbSep = document.getElementById('breadcrumbSep');
 const elActiveTitle = document.getElementById('activeAppTitle');
 const elApiDot = document.getElementById('apiStatusDot');
 const elApiLabel = document.getElementById('apiStatusLabel');
+const elStageApiDot = document.getElementById('stageApiDot');
+const elStageApiLabel = document.getElementById('stageApiLabel');
 const elGreeting = document.getElementById('homeTeacherGreeting');
 
 function updateApiIndicator(cfg = getConfig()) {
   const ok = hasApiKey(cfg);
-  elApiDot.classList.toggle('connected', ok);
-  if (ok) {
-    elApiLabel.textContent = `${cfg.provider.toUpperCase()} · ${cfg.model || 'Đã kết nối'}`;
-  } else {
-    elApiLabel.textContent = 'Chưa cấu hình API Key';
-  }
+  const labelText = ok ? `${cfg.provider.toUpperCase()} · ${cfg.model || 'Đã kết nối'}` : 'Chưa cấu hình API Key';
+  [elApiDot, elStageApiDot].forEach((d) => d && d.classList.toggle('connected', ok));
+  [elApiLabel, elStageApiLabel].forEach((l) => l && (l.textContent = labelText));
+
   if (cfg.defaultTeacher) {
     elGreeting.textContent = `Xin chào ${cfg.defaultTeacher}${cfg.defaultSchool ? ` (${cfg.defaultSchool})` : ''} — Chọn một mô-đun trên lưới để làm việc. Tất cả công cụ dùng chung 1 API Key.`;
   } else {
     elGreeting.textContent = 'Chọn một mô-đun trên lưới để bắt đầu làm việc. Tất cả công cụ dùng chung một API Key.';
   }
-}
-
-function renderQuickNav() {
-  elQuickNav.innerHTML = APP_REGISTRY.map(
-    (app) => `
-    <button type="button" class="ws-quick-tab ${activeAppId === app.id ? 'active' : ''}" data-open-app="${escapeHtml(app.id)}">
-      ${escapeHtml(app.icon)} ${escapeHtml(app.title)}
-    </button>
-  `
-  ).join('');
 }
 
 async function renderSquareGrid() {
@@ -111,10 +99,7 @@ export function goHome() {
   elMountPoint.innerHTML = '';
   elAppStage.hidden = true;
   elHomeView.hidden = false;
-  elBreadcrumbSep.hidden = true;
-  elActiveTitle.hidden = true;
   elActiveTitle.textContent = '';
-  renderQuickNav();
   renderSquareGrid();
   window.location.hash = '';
 }
@@ -134,12 +119,9 @@ export function openApp(appId, params = {}) {
 
   elHomeView.hidden = true;
   elAppStage.hidden = false;
-  elBreadcrumbSep.hidden = false;
-  elActiveTitle.hidden = false;
   elActiveTitle.textContent = `${entry.icon} ${entry.title}`;
   elMountPoint.innerHTML = '';
 
-  renderQuickNav();
   window.location.hash = entry.id;
 
   const ctx = {
@@ -171,10 +153,9 @@ function bindGlobalEvents() {
     }
   });
 
-  document.getElementById('btnGoHome').addEventListener('click', goHome);
   document.getElementById('btnBackToGrid').addEventListener('click', goHome);
-  document.getElementById('btnTopSettings').addEventListener('click', () => openApp('settings'));
-  document.getElementById('btnHomeOpenSettings').addEventListener('click', () => openApp('settings'));
+  document.getElementById('btnHomeApiPill').addEventListener('click', () => openApp('settings'));
+  document.getElementById('btnStageApiPill').addEventListener('click', () => openApp('settings'));
 
   window.addEventListener('hashchange', () => {
     const hashId = window.location.hash.replace(/^#/, '');

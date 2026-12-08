@@ -15,32 +15,7 @@
   <link rel="stylesheet" href="./styles/apps.css" />
 </head>
 <body>
-  <!-- Persistent Workspace Top Bar -->
-  <header class="ws-topbar">
-    <div class="ws-topbar-inner">
-      <div class="ws-brand-group">
-        <button type="button" class="ws-brand-btn" id="btnGoHome" title="Về lưới ứng dụng">
-          <span class="ws-grid-mark" aria-hidden="true">
-            <span></span><span></span><span></span><span></span>
-          </span>
-          <span class="ws-brand-name">Không Gian Giáo Viên</span>
-        </button>
-        <span class="ws-breadcrumb-sep" id="breadcrumbSep" hidden>/</span>
-        <span class="ws-active-title" id="activeAppTitle" hidden></span>
-      </div>
-
-      <nav class="ws-quick-nav" id="quickNavTabs" aria-label="Chuyển nhanh ứng dụng"></nav>
-
-      <div class="ws-topbar-actions">
-        <button type="button" class="ws-api-pill" id="btnTopSettings" title="Cấu hình API Key & Hồ sơ giáo viên">
-          <span class="ws-status-dot" id="apiStatusDot"></span>
-          <span id="apiStatusLabel">Cấu hình API</span>
-        </button>
-      </div>
-    </div>
-  </header>
-
-  <!-- Main Graph-Paper Canvas -->
+  <!-- Main Graph-Paper Canvas (Topbar removed per user request) -->
   <main class="ws-canvas" id="wsCanvas">
     <!-- Square-Grid App Launcher View -->
     <section class="ws-home" id="wsHomeView">
@@ -49,8 +24,11 @@
           <h1 class="ws-home-title">Bảng điều khiển giảng dạy</h1>
           <p class="ws-home-sub" id="homeTeacherGreeting">Chọn một mô-đun trên lưới để bắt đầu làm việc. Tất cả công cụ dùng chung một API Key.</p>
         </div>
-        <div class="ws-home-meta">
-          <button type="button" class="btn btn-secondary btn-sm" id="btnHomeOpenSettings">⚙ Cấu hình API &amp; Hồ sơ</button>
+        <div class="ws-home-meta inline-actions">
+          <button type="button" class="ws-api-pill" id="btnHomeApiPill" title="Cấu hình API Key & Hồ sơ giáo viên">
+            <span class="ws-status-dot" id="apiStatusDot"></span>
+            <span id="apiStatusLabel">Cấu hình API</span>
+          </button>
         </div>
       </div>
 
@@ -61,8 +39,16 @@
     <!-- Active App Mount Container -->
     <section class="ws-app-stage" id="wsAppStage" hidden>
       <div class="ws-stage-bar">
-        <button type="button" class="btn btn-ghost btn-sm" id="btnBackToGrid">← Quay lại lưới ứng dụng</button>
-        <div class="ws-stage-actions" id="stageActions"></div>
+        <div class="inline-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnBackToGrid">← Quay lại lưới ứng dụng</button>
+          <span class="ws-active-title" id="activeAppTitle"></span>
+        </div>
+        <div class="ws-stage-actions inline-actions" id="stageActions">
+          <button type="button" class="ws-api-pill" id="btnStageApiPill" title="Cấu hình API Key dùng chung">
+            <span class="ws-status-dot" id="stageApiDot"></span>
+            <span id="stageApiLabel">Cấu hình API</span>
+          </button>
+        </div>
       </div>
       <div id="appMountPoint"></div>
     </section>
