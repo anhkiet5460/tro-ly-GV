@@ -18,13 +18,16 @@ import { escapeHtml, showToast, setAlert, downloadText, formatDate } from '../..
 export const settingsApp = {
   id: 'settings',
 
-  mount(container) {
+  mount(container, ctx) {
     const cfg = getConfig();
     container.innerHTML = `
       <div class="panel">
         <div class="panel-header">
           <h2 class="panel-title">Cấu hình API AI dùng chung &amp; Hồ sơ giáo viên</h2>
-          <span class="panel-meta">LƯU TRÊN TRÌNH DUYỆT</span>
+          <div class="inline-actions">
+            <button type="button" class="btn btn-secondary btn-sm" id="cfgOpenPrompts">📝 Quản lý Prompt &amp; Hướng dẫn AI</button>
+            <span class="panel-meta">LƯU TRÊN TRÌNH DUYỆT</span>
+          </div>
         </div>
         <div class="panel-body form-stack">
           <form id="sharedSettingsForm" class="form-stack">
@@ -122,6 +125,7 @@ export const settingsApp = {
     `;
 
     const provSel = container.querySelector('#cfgProvider');
+    container.querySelector('#cfgOpenPrompts')?.addEventListener('click', () => ctx?.navigate?.('prompts'));
     const presetSel = container.querySelector('#cfgModelPreset');
     const modelInp = container.querySelector('#cfgModel');
     const customWrap = container.querySelector('#cfgCustomUrlWrap');

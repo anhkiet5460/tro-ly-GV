@@ -4,6 +4,7 @@
 
 import { getConfig } from '../../core/config.js';
 import { callAI } from '../../core/aiClient.js';
+import { getPrompt } from '../../core/prompts.js';
 import { getAllProblems, saveSession } from '../../core/storage.js';
 import { parseDocumentFile } from '../../core/fileParser.js';
 import {
@@ -683,7 +684,7 @@ export const codeAnalyzerApp = {
           const sub = queue.shift();
           try {
             const res = await callAI({
-              systemPrompt: `Bạn là giám khảo chấm thi lập trình thi đấu (thang ${session.maxScore}). Không khen sáo rỗng. Chỉ rõ lỗi sai và cách sửa bằng gạch đầu dòng "- " trong studentFeedback.`,
+              systemPrompt: getPrompt('grade_submission', { maxScore: session.maxScore }),
               userPrompt: `Đề bài:\n${session.problemText.slice(0, 10000)}\n${session.referenceSolution ? `Ghi chú: ${session.referenceSolution}\n` : ''}Học sinh: ${sub.studentName} | File: ${sub.fileName} (${sub.language})\n\nMã nguồn:\n\`\`\`\n${sub.code.slice(0, 14000)}\n\`\`\``,
               mediaAttachments: session.problemMedia,
               expectJson: true,
@@ -744,7 +745,7 @@ export const codeAnalyzerApp = {
       box.textContent = 'AI đang tổng hợp nhận xét chung cả lớp...';
       try {
         const md = await callAI({
-          systemPrompt: 'Giám khảo Tin học: tổng hợp ngắn gọn bằng gạch đầu dòng các lỗi phổ biến và hướng khắc phục cho cả lớp.',
+          systemPrompt: getPrompt('class_summary'),
           userPrompt: JSON.stringify(done.map((d) => ({ hs: d.studentName, diem: d.analysis.score, fb: d.analysis.studentFeedback }))).slice(0, 12000),
           expectJson: false,
           maxOutputTokens: 2048

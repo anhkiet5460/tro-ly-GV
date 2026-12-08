@@ -7,6 +7,7 @@
 
 import { getConfig, saveConfig } from '../../core/config.js';
 import { callAI } from '../../core/aiClient.js';
+import { getPrompt } from '../../core/prompts.js';
 import { saveLessonPlan } from '../../core/storage.js';
 import { parseDocumentFile } from '../../core/fileParser.js';
 import { uid, escapeHtml, showToast, setAlert } from '../../core/ui.js';
@@ -572,8 +573,7 @@ export const lessonPlan5512App = {
       setAlert(elAtmAlert, 'AI đang phân tích và chuẩn hóa khung năng lực ATM theo từng bài cho từng khối...', 'info');
       try {
         const res = await callAI({
-          systemPrompt:
-            'Bạn là chuyên gia giáo dục Tin học & An toàn mạng. Hãy phân tích nội dung năng lực ATM do giáo viên cung cấp và chuẩn hóa thành các chỉ báo cụ thể theo từng bài học/chủ đề cho 3 khối: Khối 10, Khối 11, Khối 12.',
+          systemPrompt: getPrompt('normalize_atm'),
           userPrompt: rawAtm,
           expectJson: true,
           responseSchema: SCHEMA_ATM_NORMALIZE,
@@ -663,15 +663,24 @@ export const lessonPlan5512App = {
           ? JSON.stringify(gradeAtmItems, null, 2)
           : '(Chưa có khung ATM riêng; nếu được chọn hãy lồng ghép chỉ báo An toàn mạng phù hợp với khối và bài học)';
 
-        const systemPrompt = `Bạn là chuyên gia sư phạm Tin học chuẩn Công văn 5512/BGDĐT-GDTrH.
-NHIỆM VỤ: Phân tích Kế hoạch bài dạy (KHBD) gốc của giáo viên (vốn đã có sẵn Mục tiêu, Thiết bị, các Hoạt động, câu hỏi, bài tập, hoặc đề kiểm tra kèm theo) và XUẤT RA MỘT KHBD 5512 THỐNG NHẤT, MẠCH LẠC trong đó:
-1. ĐẢM BẢO NGUYÊN VẸN NỘI DUNG GỐC: Giữ nguyên toàn bộ ý chính, kiến thức, thiết bị, tên các hoạt động gốc (VD: Hoạt động khởi động, Hoạt động 1, Hoạt động 2, Tổng kết...), câu hỏi, bài tập thực hành và phần kiểm tra/phụ lục (nếu có đưa vào extraSections). KHÔNG cắt xén hay thay thế nội dung gốc.
-2. LỒNG GHÉP TỰ NHIÊN (KHÔNG RỜI RẠC MÁY MÓC) đúng các nội dung giáo viên đã tích chọn:
-   - Tích hợp Năng lực ATM (${plan.gradeLevel}): ${opts.integrateATM ? 'CÓ — đối chiếu Khung ATM của ' + plan.gradeLevel + ' để viết atmCompetency (kèm mã ATM nếu khớp bài) trong Mục I.2 và lồng ghép tự nhiên vào hoạt động phù hợp (atmNote + nhắc nhẹ trong organization).' : 'KHÔNG — để chuỗi rỗng "".'}
-   - Tích hợp Năng lực số (NLS): ${opts.integrateDigital ? 'CÓ — viết digitalCompetency (kèm mã NLS nếu khớp) trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp.' : 'KHÔNG — để chuỗi rỗng "".'}
-   - Tích hợp Năng lực AI: ${opts.integrateAI ? 'CÓ — viết aiCompetency trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp.' : 'KHÔNG — để chuỗi rỗng "".'}
-   - Phân hóa HS Giỏi/Khá: ${opts.diffHigh ? 'CÓ — bổ sung yêu cầu mở rộng/nâng cao gắn trực tiếp với bài tập gốc trong diffHigh từng hoạt động và differentiationSummary.highAchievers.' : 'KHÔNG — để chuỗi rỗng "".'}
-   - Phân hóa HS Yếu/Cần hỗ trợ: ${opts.diffSupport ? 'CÓ — bổ sung gợi ý từng bước gắn trực tiếp với bài tập gốc trong diffSupport từng hoạt động và differentiationSummary.supportNeeded.' : 'KHÔNG — để chuỗi rỗng "".'}`;
+        const systemPrompt = getPrompt('weave_lesson_plan_5512', {
+          gradeLevel: plan.gradeLevel,
+          atmRule: opts.integrateATM
+            ? `CÓ — đối chiếu Khung ATM của ${plan.gradeLevel} để viết atmCompetency (kèm mã ATM nếu khớp bài) trong Mục I.2 và lồng ghép tự nhiên vào hoạt động phù hợp (atmNote + nhắc nhẹ trong organization).`
+            : 'KHÔNG — để chuỗi rỗng "".',
+          digitalRule: opts.integrateDigital
+            ? 'CÓ — viết digitalCompetency (kèm mã NLS nếu khớp) trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp.'
+            : 'KHÔNG — để chuỗi rỗng "".',
+          aiRule: opts.integrateAI
+            ? 'CÓ — viết aiCompetency trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp.'
+            : 'KHÔNG — để chuỗi rỗng "".',
+          diffHighRule: opts.diffHigh
+            ? 'CÓ — bổ sung yêu cầu mở rộng/nâng cao gắn trực tiếp với bài tập gốc trong diffHigh từng hoạt động và differentiationSummary.highAchievers.'
+            : 'KHÔNG — để chuỗi rỗng "".',
+          diffSupportRule: opts.diffSupport
+            ? 'CÓ — bổ sung gợi ý từng bước gắn trực tiếp với bài tập gốc trong diffSupport từng hoạt động và differentiationSummary.supportNeeded.'
+            : 'KHÔNG — để chuỗi rỗng "".'
+        });
 
         const userPrompt = `Khối: ${plan.gradeLevel} | Môn: ${plan.subjectName} | Lớp: ${plan.classNames}
 Khung năng lực ATM & NLS của ${plan.gradeLevel}:

@@ -4,6 +4,7 @@
 
 import { getConfig } from '../../core/config.js';
 import { callAI, extractCodeFromText } from '../../core/aiClient.js';
+import { getPrompt } from '../../core/prompts.js';
 import { saveProblem } from '../../core/storage.js';
 import { parseDocumentFile } from '../../core/fileParser.js';
 import {
@@ -626,15 +627,7 @@ export const problemNormalizerApp = {
       }
       setAlert(elAlert1, 'AI đang chuẩn hóa đề bài theo chuẩn VNOJ...', 'info');
       try {
-        const systemPrompt = `Bạn là chuyên gia biên tập đề bài chuẩn VNOJ / DMOJ.
-Nhiệm vụ: Đọc hiểu đề gốc hoặc ý tưởng, DIỄN ĐẠT LẠI thành đề bài mới gọn gàng chuẩn VNOJ kèm lời giải tham chiếu.
-QUY TẮC BẮT BUỘC:
-1. "code": bắt đầu bằng "thptdd_" viết thường liền không dấu.
-2. "title": Tên bài toán tiếng Việt rõ ràng.
-3. "categories": Dạng bài tập; nhiều dạng ngăn cách bằng " | ".
-4. "content": Chuỗi Markdown duy nhất, dùng ~...~ bao quanh mọi con số, biến số và công thức LaTeX, gồm ## Input, ## Output, ## Sample Input, ## Sample Output, ## Subtask, ## Note.
-5. "solutionCodePy": Code Python 3 đọc sys.stdin.read() và in print().
-6. "solutionCodeCpp": Code C++17 đọc cin ghi cout.`;
+        const systemPrompt = getPrompt('normalize_problem');
 
         const res = await callAI({
           systemPrompt,
@@ -745,7 +738,7 @@ QUY TẮC BẮT BUỘC:
       setAlert(elAlert2, 'AI đang lập bảng mô tả ~10 test case...', 'info');
       try {
         const res = await callAI({
-          systemPrompt: 'Bạn là chuyên gia thiết kế bộ test VNOJ & Themis. Lập bảng mô tả test case khoảng 10 test chia khớp tỉ lệ % Subtask, tổng điểm = 100. Trường "type" chọn 1 trong: "sample", "edge_min", "edge_special", "random", "anti_greedy", "max_constraint".',
+          systemPrompt: getPrompt('propose_test_plan'),
           userPrompt: `Bài: ${state.problem.code} — ${state.problem.title}\n\n${state.problem.content}`,
           expectJson: true,
           responseSchema: SCHEMA_TEST_PLAN,
@@ -786,7 +779,7 @@ QUY TẮC BẮT BUỘC:
       setAlert(elAlert3, 'AI đang viết script Python sinh Input...', 'info');
       try {
         const raw = await callAI({
-          systemPrompt: 'Viết 1 script Python 3 stdlib (random, math, string...) định nghĩa đúng hàm def generate_input(case_type: str, params: str, index_in_row: int, rng) -> str. Chỉ trả về 1 khối ```python ... ```.',
+          systemPrompt: getPrompt('generate_test_script'),
           userPrompt: `Bài: ${state.problem.code}\nĐề:\n${state.problem.content}\n\nBảng Test:\n${JSON.stringify(state.problem.testPlan, null, 2)}`,
           expectJson: false,
           temperature: 0.2,
