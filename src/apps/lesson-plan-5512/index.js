@@ -66,10 +66,11 @@ const SCHEMA_STEP1_ANALYSIS = {
     lessonTitle: { type: 'STRING' },
     duration: { type: 'STRING' },
     mainTopics: { type: 'STRING' },
+    detectedFormat: { type: 'STRING' },
     existingActivities: { type: 'ARRAY', items: { type: 'STRING' } },
     integrationNotes: { type: 'STRING' }
   },
-  required: ['lessonTitle', 'duration', 'mainTopics', 'existingActivities', 'integrationNotes']
+  required: ['lessonTitle', 'duration', 'mainTopics', 'detectedFormat', 'existingActivities', 'integrationNotes']
 };
 
 const SCHEMA_STEP2_ATM = {
@@ -112,6 +113,18 @@ const SCHEMA_WOVEN_5512 = {
           objective: { type: 'STRING' },
           content: { type: 'STRING' },
           product: { type: 'STRING' },
+          organizationStyle: { type: 'STRING' },
+          organizationRows: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                colLeft: { type: 'STRING' },
+                colRight: { type: 'STRING' }
+              },
+              required: ['colLeft', 'colRight']
+            }
+          },
           organization: { type: 'STRING' },
           atmNote: { type: 'STRING' },
           digitalOrAiNote: { type: 'STRING' },
@@ -123,6 +136,8 @@ const SCHEMA_WOVEN_5512 = {
           'objective',
           'content',
           'product',
+          'organizationStyle',
+          'organizationRows',
           'organization',
           'atmNote',
           'digitalOrAiNote',

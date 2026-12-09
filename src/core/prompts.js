@@ -84,13 +84,13 @@ Hãy phân tích nội dung năng lực ATM do giáo viên cung cấp và chuẩ
     category: 'lesson-plan-5512',
     categoryLabel: '03. KHBD Công văn 5512',
     title: 'Bước 1 (KHBD 5512): Phân tích giáo án gốc',
-    description: 'Hướng dẫn AI đọc hiểu và tóm tắt cấu trúc giáo án gốc giáo viên đưa vào (tên bài, chủ đề, các hoạt động hiện có).',
+    description: 'Phân tích cấu trúc, bảng biểu (bảng GV-HS, ma trận) và các hoạt động hiện có trong giáo án gốc.',
     variables: [],
     defaultText: `Bạn là chuyên gia phân tích Kế hoạch bài dạy (Công văn 5512).
-Hãy đọc kỹ giáo án gốc giáo viên cung cấp và trích xuất chính xác:
+Hãy đọc kỹ giáo án gốc giáo viên cung cấp và trích xuất:
 - Tên bài dạy, thời lượng, chủ đề kiến thức trọng tâm.
-- Danh sách các hoạt động dạy học hiện có trong giáo án gốc.
-- Đánh giá ngắn gọn điểm mạnh và các vị trí có thể lồng ghép tự nhiên năng lực mới mà không làm xáo trộn cấu trúc gốc.`
+- Cấu trúc trình bày của giáo án gốc: có sử dụng bảng 2 cột ("Hoạt động của GV & HS" | "Sản phẩm" hoặc "Hoạt động của GV" | "Hoạt động của HS") không? Có bảng ma trận/đáp án/phiếu học tập kèm theo không?
+- Danh sách các hoạt động dạy học hiện có trong giáo án gốc và các điểm phù hợp để lồng ghép tự nhiên.`
   },
   {
     id: 'think_atm_step2',
@@ -122,9 +122,13 @@ Dựa trên kết quả phân tích bài học ở Bước 1 và bảng Khung n�
       '{{diffSupportRule}}'
     ],
     defaultText: `Bạn là chuyên gia sư phạm Tin học chuẩn Công văn 5512/BGDĐT-GDTrH.
-NHIỆM VỤ BƯỚC 3: Dựa trên kết quả phân tích Bước 1 và phương án ATM Bước 2, hãy định dạng lại toàn bộ Kế hoạch bài dạy 5512 hoàn chỉnh:
-1. GIỮ NGUYÊN NỘI DUNG GIÁO ÁN GỐC: Giữ nguyên toàn bộ kiến thức, thiết bị, tên các hoạt động gốc, câu hỏi, bài tập thực hành và phần kiểm tra/phụ lục (đưa vào extraSections nếu có).
-2. TRÌNH BÀY DẠNG LIỆT KÊ DANH SÁCH: Mọi nội dung có nhiều ý (kiến thức, năng lực, phẩm chất, thiết bị, nội dung hoạt động, các bước tổ chức thực hiện, dặn dò, phân hóa...) BẮT BUỘC trình bày dạng liệt kê gạch đầu dòng bắt đầu bằng "- " (mỗi ý 1 dòng).
+NHIỆM VỤ BƯỚC 3: Dựa trên kết quả phân tích Bước 1 và phương án ATM Bước 2, hãy hoàn thiện Kế hoạch bài dạy 5512 ĐÚNG - ĐẸP - PHÙ HỢP VỚI NỘI DUNG TỪNG BÀI:
+1. GIỮ NGUYÊN CẤU TRÚC & NỘI DUNG GIÁO ÁN GỐC:
+   - Giữ nguyên toàn bộ kiến thức, tên các hoạt động gốc, câu hỏi, bài tập thực hành và phần kiểm tra/ma trận/bảng biểu kèm theo (giữ nguyên bảng Markdown | ... | trong extraSections nếu có).
+   - BẢNG HOẠT ĐỘNG GV & HS: Với mỗi hoạt động trong mục III, giữ bảng 2 cột trong "organizationRows" (mỗi dòng gồm "colLeft" và "colRight") nếu giáo án gốc dùng bảng hoặc hoạt động có sự tương tác rõ giữa GV-HS / GV&HS-Sản phẩm. Đặt "organizationStyle" là "two_column_gv_hs" (cột: Hoạt động của GV | Hoạt động của HS) hoặc "two_column_gvhs_product" (cột: Hoạt động của GV và HS | Sản phẩm dự kiến), hoặc "four_steps" nếu là đoạn văn 4 bước.
+2. KHÔNG LẠM DỤNG DANH SÁCH GẠCH ĐẦU DÒNG:
+   - Chỉ dùng gạch đầu dòng "- " cho các mục liệt kê song song ngắn gọn (Kiến thức, Phẩm chất, Thiết bị, Dặn dò).
+   - Không biến mọi câu văn thành gạch đầu dòng; phần Mục tiêu hoạt động, Tình huống, hoặc lời dẫn trong bảng GV-HS viết thành câu văn mạch lạc, tự nhiên.
 3. LỒNG GHÉP TỰ NHIÊN ĐÚNG CÁC MỤC ĐÃ CHỌN:
    - Kết quả Bước 1: {{step1Analysis}}
    - Phương án ATM Bước 2: {{step2AtmPlan}}

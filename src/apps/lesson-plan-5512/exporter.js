@@ -1,23 +1,85 @@
 // ============================================================================
 // 5512 LESSON PLAN PREVIEW, WORD (.DOCX) & PDF EXPORTER
-// Renders ONE unified, cohesive Công văn 5512 lesson plan where ATM, NLS, AI,
-// and Student Differentiation are naturally woven into the original structure.
+// Supports:
+//  - Restrained bullet lists + natural prose
+//  - 2-column Activity Tables (GV | HS, or GV & HS | Sản phẩm dự kiến)
+//  - Markdown pipe tables (| ... |) in content & extraSections (Ma trận, Đáp án)
 // ============================================================================
 
 import { escapeHtml, formatVietnameseSignDate, slugifyFilename, downloadBlob, showToast } from '../../core/ui.js';
 
-function renderLinesHtml(text) {
+function parseMarkdownTableBlock(lines, startIdx) {
+  const rows = [];
+  let i = startIdx;
+  while (i < lines.length && lines[i].trim().startsWith('|')) {
+    const raw = lines[i].trim();
+    const cells = raw
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((c) => c.trim());
+    // Skip separator row like |---|---|
+    const isSep = cells.every((c) => /^:?-{2,}:?$/.test(c));
+    if (!isSep && cells.some(Boolean)) {
+      rows.push(cells);
+    }
+    i++;
+  }
+  return { rows, nextIdx: i };
+}
+
+function renderLinesHtml(text, primaryHex = '#1E3A8A', softHex = '#EFF6FF') {
   const lines = String(text || '')
     .replace(/\r\n/g, '\n')
     .split('\n')
-    .map((l) => l.trim())
-    .filter(Boolean);
-  if (!lines.length) return '<p style="margin:4px 0;">—</p>';
+    .map((l) => l.trimEnd());
+  if (!lines.some((l) => l.trim())) return '<p style="margin:4px 0;">—</p>';
 
   let html = '';
   let inList = false;
-  for (const line of lines) {
-    const bulletMatch = line.match(/^(?:[-*•+]|\d+[.)])\s+(.+)$/);
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i].trim();
+    if (!line) {
+      if (inList) {
+        html += '</ul>';
+        inList = false;
+      }
+      i++;
+      continue;
+    }
+
+    if (line.startsWith('|')) {
+      if (inList) {
+        html += '</ul>';
+        inList = false;
+      }
+      const { rows, nextIdx } = parseMarkdownTableBlock(lines, i);
+      if (rows.length) {
+        const [head, ...body] = rows;
+        html += `<table style="width:100%;border-collapse:collapse;margin:8px 0;font-size:13px;">
+          <thead><tr>${head
+            .map(
+              (c) =>
+                `<th style="border:1px solid #94A3B8;padding:6px 8px;background:${softHex};color:${primaryHex};text-align:left;">${escapeHtml(c)}</th>`
+            )
+            .join('')}</tr></thead>
+          <tbody>${body
+            .map(
+              (r) =>
+                `<tr>${r
+                  .map((c) => `<td style="border:1px solid #CBD5E1;padding:6px 8px;vertical-align:top;">${escapeHtml(c)}</td>`)
+                  .join('')}</tr>`
+            )
+            .join('')}</tbody>
+        </table>`;
+      }
+      i = nextIdx;
+      continue;
+    }
+
+    const bulletMatch = line.match(/^(?:[-*•+])\s+(.+)$/);
     if (bulletMatch) {
       if (!inList) {
         html += '<ul style="margin:4px 0 6px;padding-left:20px;">';
@@ -31,7 +93,9 @@ function renderLinesHtml(text) {
       }
       html += `<p style="margin:4px 0;">${escapeHtml(line)}</p>`;
     }
+    i++;
   }
+
   if (inList) html += '</ul>';
   return html;
 }
@@ -45,7 +109,7 @@ export function buildStandardTemplatePlan(plan) {
     objectives: {
       knowledge: '- [Kiến thức trọng tâm của bài học giữ nguyên theo giáo án gốc]',
       competencies:
-        '- Năng lực chung: Tự chủ và tự học, giao tiếp và hợp tác, giải quyết vấn đề và sáng tạo.\n- Năng lực đặc thù: [Năng lực chuyên biệt môn học theo giáo án gốc]',
+        'Năng lực chung: Tự chủ và tự học, giao tiếp và hợp tác, giải quyết vấn đề và sáng tạo.\nNăng lực đặc thù: [Năng lực chuyên biệt môn học theo giáo án gốc]',
       atmCompetency: opts.integrateATM ? '[Lồng ghép chỉ báo Năng lực An toàn mạng (ATM) theo Khối & Bài]' : '',
       digitalCompetency: opts.integrateDigital ? '[Lồng ghép chỉ báo Năng lực số (NLS) phù hợp với bài học]' : '',
       aiCompetency: opts.integrateAI ? '[Lồng ghép Năng lực AI: ứng dụng & kiểm chứng AI có trách nhiệm]' : '',
@@ -56,11 +120,17 @@ export function buildStandardTemplatePlan(plan) {
     activities: [
       {
         name: 'A. Hoạt động khởi động (Mở đầu)',
-        objective: '[Mục tiêu khởi động theo giáo án gốc]',
-        content: '[Nội dung câu hỏi / tình huống khởi động]',
-        product: '[Câu trả lời dự kiến của HS]',
-        organization:
-          '- Bước 1 (Chuyển giao nhiệm vụ): ...\n- Bước 2 (Thực hiện nhiệm vụ): ...\n- Bước 3 (Báo cáo, thảo luận): ...\n- Bước 4 (Kết luận, nhận định): ...',
+        objective: 'Tạo hứng thú và kết nối kiến thức nền cho bài học mới.',
+        content: 'GV nêu tình huống hoặc câu hỏi gợi mở liên quan đến bài học.',
+        product: 'Câu trả lời ban đầu của học sinh.',
+        organizationStyle: 'two_column_gv_hs',
+        organizationRows: [
+          {
+            colLeft: 'Bước 1 (Chuyển giao): GV chiếu câu hỏi/tình huống khởi động.\nBước 3 (Báo cáo): Mời 1-2 HS trả lời, GV chốt vấn đề vào bài.',
+            colRight: 'Bước 2 (Thực hiện): HS suy nghĩ cá nhân hoặc trao đổi cặp đôi.\nBước 4 (Tiếp nhận): HS lắng nghe và ghi nhận nhiệm vụ bài học.'
+          }
+        ],
+        organization: '',
         atmNote: opts.integrateATM ? '[Gắn tình huống / lưu ý ATM vào khởi động nếu phù hợp]' : '',
         digitalOrAiNote: opts.integrateDigital || opts.integrateAI ? '[Hoạt động số / AI minh họa]' : '',
         diffHigh: opts.diffHigh ? '[Câu hỏi mở rộng cho HS Giỏi/Khá]' : '',
@@ -68,11 +138,17 @@ export function buildStandardTemplatePlan(plan) {
       },
       {
         name: 'B. Hoạt động hình thành kiến thức / Thực hành 1',
-        objective: '[Mục tiêu hoạt động theo giáo án gốc]',
-        content: '[Nội dung kiến thức / bài tập thực hành gốc]',
-        product: '[Sản phẩm học tập của HS]',
-        organization:
-          '- Bước 1 (Chuyển giao nhiệm vụ): ...\n- Bước 2 (Thực hiện nhiệm vụ): ...\n- Bước 3 (Báo cáo, thảo luận): ...\n- Bước 4 (Kết luận, nhận định): ...',
+        objective: 'Giúp học sinh nắm vững kiến thức trọng tâm và thao tác chuẩn.',
+        content: 'Tìm hiểu nội dung cốt lõi và thực hành theo hướng dẫn.',
+        product: 'Nội dung ghi chép, sơ đồ hoặc kết quả thực hành trên máy.',
+        organizationStyle: 'two_column_gvhs_product',
+        organizationRows: [
+          {
+            colLeft: 'Bước 1: GV giao nhiệm vụ tìm hiểu/thực hành theo nhóm.\nBước 2: HS thảo luận và thực hiện trên máy.\nBước 3: Đại diện nhóm trình bày kết quả.\nBước 4: GV nhận xét, chuẩn hóa kiến thức.',
+            colRight: '- Kết quả thảo luận / bài thực hành của HS.\n- Kết luận kiến thức trọng tâm đã được chuẩn hóa.'
+          }
+        ],
+        organization: '',
         atmNote: opts.integrateATM ? '[Lồng ghép yêu cầu An toàn mạng trực tiếp vào thao tác thực hành]' : '',
         digitalOrAiNote: opts.integrateDigital || opts.integrateAI ? '[Lồng ghép công cụ số / AI hỗ trợ]' : '',
         diffHigh: opts.diffHigh ? '[Nhiệm vụ nâng cao / tối ưu cho HS Giỏi]' : '',
@@ -80,11 +156,17 @@ export function buildStandardTemplatePlan(plan) {
       },
       {
         name: 'C. Hoạt động luyện tập / Thực hành 2',
-        objective: '[Mục tiêu luyện tập theo giáo án gốc]',
-        content: '[Hệ thống bài tập / yêu cầu thực hành gốc]',
-        product: '[Bài làm / kết quả thực hành của HS]',
-        organization:
-          '- Bước 1 (Chuyển giao nhiệm vụ): ...\n- Bước 2 (Thực hiện nhiệm vụ): ...\n- Bước 3 (Báo cáo, thảo luận): ...\n- Bước 4 (Kết luận, nhận định): ...',
+        objective: 'Củng cố kỹ năng vận dụng kiến thức vừa học vào bài tập cụ thể.',
+        content: 'HS thực hành giải quyết hệ thống bài tập trên lớp.',
+        product: 'Bài làm hoàn chỉnh của học sinh.',
+        organizationStyle: 'two_column_gv_hs',
+        organizationRows: [
+          {
+            colLeft: 'GV giao bài tập thực hành, quan sát và hỗ trợ các nhóm gặp khó khăn; nhận xét bài làm tiêu biểu.',
+            colRight: 'HS thực hiện bài tập cá nhân/nhóm trên máy tính, đối chiếu kết quả và tự sửa lỗi.'
+          }
+        ],
+        organization: '',
         atmNote: opts.integrateATM ? '[Yêu cầu bảo mật / kiểm soát an toàn dữ liệu trong bài làm]' : '',
         digitalOrAiNote: opts.integrateDigital || opts.integrateAI ? '[Kiểm thử / tự đánh giá qua công cụ số]' : '',
         diffHigh: opts.diffHigh ? '[Bài tập mở rộng cho HS Giỏi]' : '',
@@ -92,11 +174,12 @@ export function buildStandardTemplatePlan(plan) {
       },
       {
         name: 'D. Hoạt động tổng kết / Vận dụng',
-        objective: '[Củng cố kiến thức và vận dụng thực tế]',
-        content: '[Nhiệm vụ tổng kết, đánh giá và vận dụng]',
-        product: '[Sản phẩm vận dụng / tự đánh giá của HS]',
-        organization:
-          '- Bước 1 (Chuyển giao nhiệm vụ): ...\n- Bước 2 (Thực hiện nhiệm vụ): ...\n- Bước 3 (Báo cáo, thảo luận): ...\n- Bước 4 (Kết luận, nhận định): ...',
+        objective: 'Hệ thống hóa kiến thức bài học và mở rộng vận dụng thực tế.',
+        content: 'GV tổng kết trọng tâm bài học và giao nhiệm vụ về nhà.',
+        product: 'Phần tự đánh giá và sản phẩm vận dụng của HS.',
+        organizationStyle: 'four_steps',
+        organizationRows: [],
+        organization: 'GV hệ thống hóa kiến thức trọng tâm, khen ngợi nhóm làm tốt và hướng dẫn HS chuẩn bị bài tiếp theo.',
         atmNote: opts.integrateATM ? '[Vận dụng quy tắc ATM vào thực tiễn]' : '',
         digitalOrAiNote: opts.integrateDigital || opts.integrateAI ? '[Nộp sản phẩm số / kiểm chứng AI]' : '',
         diffHigh: opts.diffHigh ? '[Mở rộng dự án cho HS Giỏi]' : '',
@@ -110,6 +193,41 @@ export function buildStandardTemplatePlan(plan) {
     extraSections: '',
     homework: '- Ôn tập kiến thức trọng tâm và chuẩn bị bài tiếp theo.'
   };
+}
+
+function renderOrgTableHtml(act, primaryHex, softHex) {
+  const rows = Array.isArray(act.organizationRows) ? act.organizationRows : [];
+  if (!rows.length || act.organizationStyle === 'four_steps') {
+    return act.organization
+      ? `<div style="padding-left:14px;">${renderLinesHtml(act.organization, primaryHex, softHex)}</div>`
+      : '';
+  }
+  const leftHead =
+    act.organizationStyle === 'two_column_gvhs_product' ? 'HOẠT ĐỘNG CỦA GV VÀ HS' : 'HOẠT ĐỘNG CỦA GIÁO VIÊN';
+  const rightHead =
+    act.organizationStyle === 'two_column_gvhs_product' ? 'SẢN PHẨM DỰ KIẾN' : 'HOẠT ĐỘNG CỦA HỌC SINH';
+
+  return `
+    <table style="width:100%;border-collapse:collapse;margin:6px 0 8px;font-size:13.5px;">
+      <thead>
+        <tr>
+          <th style="width:52%;border:1px solid #94A3B8;padding:6px 10px;background:${softHex};color:${primaryHex};text-align:left;">${leftHead}</th>
+          <th style="width:48%;border:1px solid #94A3B8;padding:6px 10px;background:${softHex};color:${primaryHex};text-align:left;">${rightHead}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows
+          .map(
+            (r) => `
+          <tr>
+            <td style="border:1px solid #CBD5E1;padding:6px 10px;vertical-align:top;">${renderLinesHtml(r.colLeft, primaryHex, softHex)}</td>
+            <td style="border:1px solid #CBD5E1;padding:6px 10px;vertical-align:top;">${renderLinesHtml(r.colRight, primaryHex, softHex)}</td>
+          </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
+  `;
 }
 
 export function buildLessonPlanPreviewHtml(plan, palette) {
@@ -128,9 +246,14 @@ export function buildLessonPlanPreviewHtml(plan, palette) {
       <div style="margin-top:12px;">
         <div class="khbd-act-h" style="color:${sHex};">${escapeHtml(act.name || `Hoạt động ${idx + 1}`)}</div>
         ${act.objective ? `<p style="margin:4px 0;"><strong>a) Mục tiêu:</strong> ${escapeHtml(act.objective)}</p>` : ''}
-        ${act.content ? `<p style="margin:4px 0;"><strong>b) Nội dung:</strong></p><div style="padding-left:14px;">${renderLinesHtml(act.content)}</div>` : ''}
+        ${act.content ? `<p style="margin:4px 0;"><strong>b) Nội dung:</strong></p><div style="padding-left:14px;">${renderLinesHtml(act.content, pHex, softHex)}</div>` : ''}
         ${act.product ? `<p style="margin:4px 0;"><strong>c) Sản phẩm:</strong> ${escapeHtml(act.product)}</p>` : ''}
-        ${act.organization ? `<p style="margin:4px 0;"><strong>d) Tổ chức thực hiện:</strong></p><div style="padding-left:14px;">${renderLinesHtml(act.organization)}</div>` : ''}
+        ${
+          (act.organizationRows && act.organizationRows.length && act.organizationStyle !== 'four_steps') ||
+          act.organization
+            ? `<p style="margin:4px 0;"><strong>d) Tổ chức thực hiện:</strong></p>${renderOrgTableHtml(act, pHex, softHex)}`
+            : ''
+        }
         ${
           opts.integrateATM && act.atmNote
             ? `<div class="khbd-callout" style="border-color:${pHex};background:${softHex};"><strong>🛡️ Lồng ghép Năng lực ATM:</strong> ${escapeHtml(act.atmNote)}</div>`
@@ -178,11 +301,11 @@ export function buildLessonPlanPreviewHtml(plan, palette) {
 
       <div class="khbd-sec-h">I. MỤC TIÊU</div>
       <p style="margin:4px 0;"><strong>1. Về kiến thức:</strong></p>
-      <div style="padding-left:14px;">${renderLinesHtml(plan.objectives?.knowledge)}</div>
+      <div style="padding-left:14px;">${renderLinesHtml(plan.objectives?.knowledge, pHex, softHex)}</div>
 
       <p style="margin:6px 0 4px;"><strong>2. Về năng lực:</strong></p>
       <div style="padding-left:14px;">
-        ${renderLinesHtml(plan.objectives?.competencies)}
+        ${renderLinesHtml(plan.objectives?.competencies, pHex, softHex)}
         ${
           opts.integrateATM && plan.objectives?.atmCompetency
             ? `<div class="khbd-callout" style="border-color:${pHex};background:${softHex};"><strong>🛡️ Năng lực An toàn mạng (ATM):</strong> ${escapeHtml(plan.objectives.atmCompetency)}</div>`
@@ -201,10 +324,10 @@ export function buildLessonPlanPreviewHtml(plan, palette) {
       </div>
 
       <p style="margin:6px 0 4px;"><strong>3. Về phẩm chất:</strong></p>
-      <div style="padding-left:14px;">${renderLinesHtml(plan.objectives?.qualities)}</div>
+      <div style="padding-left:14px;">${renderLinesHtml(plan.objectives?.qualities, pHex, softHex)}</div>
 
       <div class="khbd-sec-h">II. THIẾT BỊ DẠY HỌC VÀ HỌC LIỆU</div>
-      <div style="padding-left:14px;">${renderLinesHtml(plan.materials)}</div>
+      <div style="padding-left:14px;">${renderLinesHtml(plan.materials, pHex, softHex)}</div>
 
       <div class="khbd-sec-h">III. TIẾN TRÌNH DẠY HỌC</div>
       ${activitiesHtml}
@@ -215,21 +338,21 @@ export function buildLessonPlanPreviewHtml(plan, palette) {
           (opts.diffSupport && plan.differentiationSummary.supportNeeded))
           ? `<div class="khbd-sec-h">IV. PHÂN HÓA THEO ĐỐI TƯỢNG HỌC SINH</div>
              <div class="khbd-diff-grid">
-               ${opts.diffHigh && plan.differentiationSummary.highAchievers ? `<div class="khbd-diff-box"><strong>🌟 Học sinh Giỏi / Khá:</strong><br/>${renderLinesHtml(plan.differentiationSummary.highAchievers)}</div>` : ''}
-               ${opts.diffSupport && plan.differentiationSummary.supportNeeded ? `<div class="khbd-diff-box"><strong>🤝 Học sinh Yếu / Cần hỗ trợ:</strong><br/>${renderLinesHtml(plan.differentiationSummary.supportNeeded)}</div>` : ''}
+               ${opts.diffHigh && plan.differentiationSummary.highAchievers ? `<div class="khbd-diff-box"><strong>🌟 Học sinh Giỏi / Khá:</strong><br/>${renderLinesHtml(plan.differentiationSummary.highAchievers, pHex, softHex)}</div>` : ''}
+               ${opts.diffSupport && plan.differentiationSummary.supportNeeded ? `<div class="khbd-diff-box"><strong>🤝 Học sinh Yếu / Cần hỗ trợ:</strong><br/>${renderLinesHtml(plan.differentiationSummary.supportNeeded, pHex, softHex)}</div>` : ''}
              </div>`
           : ''
       }
 
       ${
         plan.homework
-          ? `<div class="khbd-sec-h">DẶN DÒ &amp; HƯỚNG DẪN VỀ NHÀ</div><div style="padding-left:14px;">${renderLinesHtml(plan.homework)}</div>`
+          ? `<div class="khbd-sec-h">DẶN DÒ &amp; HƯỚNG DẪN VỀ NHÀ</div><div style="padding-left:14px;">${renderLinesHtml(plan.homework, pHex, softHex)}</div>`
           : ''
       }
 
       ${
         plan.extraSections
-          ? `<div class="khbd-sec-h">PHỤ LỤC / KIỂM TRA ĐÁNH GIÁ KÈM THEO (GIỮ NGUYÊN TỪ GIÁO ÁN GỐC)</div><div style="padding-left:14px;">${renderLinesHtml(plan.extraSections)}</div>`
+          ? `<div class="khbd-sec-h">PHỤ LỤC / KIỂM TRA ĐÁNH GIÁ KÈM THEO (GIỮ NGUYÊN TỪ GIÁO ÁN GỐC)</div><div style="padding-left:14px;">${renderLinesHtml(plan.extraSections, pHex, softHex)}</div>`
           : ''
       }
 
@@ -287,6 +410,12 @@ export async function exportLessonPlanToDocx(plan, palette) {
       left: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
       right: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' }
     };
+    const cellBorder = {
+      top: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+      bottom: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+      left: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' },
+      right: { style: BorderStyle.SINGLE, size: 4, color: 'CBD5E1' }
+    };
     const boxBorder = {
       top: { style: BorderStyle.SINGLE, size: 6, color: palette.accent },
       bottom: { style: BorderStyle.SINGLE, size: 6, color: palette.accent },
@@ -296,7 +425,7 @@ export async function exportLessonPlanToDocx(plan, palette) {
 
     const pText = (text, o = {}) =>
       new Paragraph({
-        spacing: { after: o.after ?? 80, before: o.before ?? 0, line: 276 },
+        spacing: { after: o.after ?? 70, before: o.before ?? 0, line: 276 },
         alignment: o.align || AlignmentType.LEFT,
         indent: o.indent ? { left: o.indent } : undefined,
         children: [
@@ -319,7 +448,7 @@ export async function exportLessonPlanToDocx(plan, palette) {
 
     const pLabeled = (label, value, indent = 0) =>
       new Paragraph({
-        spacing: { after: 80, line: 276 },
+        spacing: { after: 70, line: 276 },
         indent: indent ? { left: indent } : undefined,
         children: [
           new TextRun({ text: label, font: FONT, size: 26, bold: true, color: '111827' }),
@@ -352,6 +481,47 @@ export async function exportLessonPlanToDocx(plan, palette) {
           })
         ]
       });
+
+    const appendRichTextToDocx = (targetArr, text, baseIndent = 180) => {
+      const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+      let i = 0;
+      while (i < lines.length) {
+        const line = lines[i].trim();
+        if (!line) {
+          i++;
+          continue;
+        }
+        if (line.startsWith('|')) {
+          const { rows, nextIdx } = parseMarkdownTableBlock(lines, i);
+          if (rows.length) {
+            targetArr.push(
+              new Table({
+                width: { size: 100, type: WidthType.PERCENTAGE },
+                rows: rows.map(
+                  (r, rIdx) =>
+                    new TableRow({
+                      children: r.map(
+                        (c) =>
+                          new TableCell({
+                            borders: cellBorder,
+                            shading: rIdx === 0 ? { type: ShadingType.CLEAR, fill: palette.softBg } : undefined,
+                            margins: { top: 60, bottom: 60, left: 100, right: 100 },
+                            children: [pText(c, { bold: rIdx === 0, color: rIdx === 0 ? palette.primary : '111827', size: 24, after: 20 })]
+                          })
+                      )
+                    })
+                )
+              })
+            );
+            targetArr.push(pText('', { after: 40 }));
+          }
+          i = nextIdx;
+          continue;
+        }
+        targetArr.push(pListLine(line, baseIndent));
+        i++;
+      }
+    };
 
     const children = [];
 
@@ -393,10 +563,10 @@ export async function exportLessonPlanToDocx(plan, palette) {
 
     children.push(sectionHeading('I. MỤC TIÊU'));
     children.push(pText('1. Về kiến thức:', { bold: true, after: 40 }));
-    String(plan.objectives?.knowledge || '').split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
+    appendRichTextToDocx(children, plan.objectives?.knowledge, 240);
 
     children.push(pText('2. Về năng lực:', { bold: true, before: 80, after: 40 }));
-    String(plan.objectives?.competencies || '').split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
+    appendRichTextToDocx(children, plan.objectives?.competencies, 240);
     if (opts.integrateATM && plan.objectives?.atmCompetency) {
       children.push(calloutBox('🛡️ Năng lực An toàn mạng (ATM): ', plan.objectives.atmCompetency), pText('', { after: 40 }));
     }
@@ -408,10 +578,10 @@ export async function exportLessonPlanToDocx(plan, palette) {
     }
 
     children.push(pText('3. Về phẩm chất:', { bold: true, before: 80, after: 40 }));
-    String(plan.objectives?.qualities || '').split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
+    appendRichTextToDocx(children, plan.objectives?.qualities, 240);
 
     children.push(sectionHeading('II. THIẾT BỊ DẠY HỌC VÀ HỌC LIỆU'));
-    String(plan.materials || '').split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
+    appendRichTextToDocx(children, plan.materials, 240);
 
     children.push(sectionHeading('III. TIẾN TRÌNH DẠY HỌC'));
     (plan.activities || []).forEach((act, idx) => {
@@ -419,13 +589,73 @@ export async function exportLessonPlanToDocx(plan, palette) {
       if (act.objective) children.push(pLabeled('a) Mục tiêu: ', act.objective));
       if (act.content) {
         children.push(pText('b) Nội dung:', { bold: true, after: 40 }));
-        String(act.content).split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
+        appendRichTextToDocx(children, act.content, 240);
       }
       if (act.product) children.push(pLabeled('c) Sản phẩm: ', act.product));
-      if (act.organization) {
+
+      const orgRows = Array.isArray(act.organizationRows) ? act.organizationRows : [];
+      if (orgRows.length && act.organizationStyle !== 'four_steps') {
         children.push(pText('d) Tổ chức thực hiện:', { bold: true, after: 40 }));
-        String(act.organization).split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
+        const leftHead =
+          act.organizationStyle === 'two_column_gvhs_product' ? 'HOẠT ĐỘNG CỦA GV VÀ HS' : 'HOẠT ĐỘNG CỦA GIÁO VIÊN';
+        const rightHead =
+          act.organizationStyle === 'two_column_gvhs_product' ? 'SẢN PHẨM DỰ KIẾN' : 'HOẠT ĐỘNG CỦA HỌC SINH';
+        children.push(
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: [
+              new TableRow({
+                children: [
+                  new TableCell({
+                    borders: cellBorder,
+                    width: { size: 52, type: WidthType.PERCENTAGE },
+                    shading: { type: ShadingType.CLEAR, fill: palette.softBg },
+                    margins: { top: 80, bottom: 80, left: 100, right: 100 },
+                    children: [pText(leftHead, { bold: true, color: palette.primary, size: 24, after: 20 })]
+                  }),
+                  new TableCell({
+                    borders: cellBorder,
+                    width: { size: 48, type: WidthType.PERCENTAGE },
+                    shading: { type: ShadingType.CLEAR, fill: palette.softBg },
+                    margins: { top: 80, bottom: 80, left: 100, right: 100 },
+                    children: [pText(rightHead, { bold: true, color: palette.primary, size: 24, after: 20 })]
+                  })
+                ]
+              }),
+              ...orgRows.map(
+                (r) =>
+                  new TableRow({
+                    children: [
+                      new TableCell({
+                        borders: cellBorder,
+                        width: { size: 52, type: WidthType.PERCENTAGE },
+                        margins: { top: 70, bottom: 70, left: 100, right: 100 },
+                        children: String(r.colLeft || '')
+                          .split('\n')
+                          .filter(Boolean)
+                          .map((l) => pListLine(l, 0))
+                      }),
+                      new TableCell({
+                        borders: cellBorder,
+                        width: { size: 48, type: WidthType.PERCENTAGE },
+                        margins: { top: 70, bottom: 70, left: 100, right: 100 },
+                        children: String(r.colRight || '')
+                          .split('\n')
+                          .filter(Boolean)
+                          .map((l) => pListLine(l, 0))
+                      })
+                    ]
+                  })
+              )
+            ]
+          }),
+          pText('', { after: 40 })
+        );
+      } else if (act.organization) {
+        children.push(pText('d) Tổ chức thực hiện:', { bold: true, after: 40 }));
+        appendRichTextToDocx(children, act.organization, 240);
       }
+
       if (opts.integrateATM && act.atmNote) children.push(calloutBox('🛡️ Lồng ghép ATM: ', act.atmNote), pText('', { after: 40 }));
       if ((opts.integrateDigital || opts.integrateAI) && act.digitalOrAiNote) {
         children.push(calloutBox('💡 Lồng ghép Năng lực số / AI: ', act.digitalOrAiNote), pText('', { after: 40 }));
@@ -450,12 +680,12 @@ export async function exportLessonPlanToDocx(plan, palette) {
 
     if (plan.homework) {
       children.push(sectionHeading('DẶN DÒ & HƯỚNG DẪN VỀ NHÀ'));
-      String(plan.homework).split('\n').filter(Boolean).forEach((l) => children.push(pListLine(l, 240)));
+      appendRichTextToDocx(children, plan.homework, 240);
     }
 
     if (plan.extraSections) {
       children.push(sectionHeading('PHỤ LỤC / KIỂM TRA ĐÁNH GIÁ KÈM THEO'));
-      String(plan.extraSections).split('\n').filter(Boolean).forEach((l) => children.push(pText(l, { indent: 120, after: 40 })));
+      appendRichTextToDocx(children, plan.extraSections, 120);
     }
 
     children.push(pText('', { before: 160, after: 40 }));
