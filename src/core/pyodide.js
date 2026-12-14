@@ -277,6 +277,27 @@ if "generate_input" not in _ct_gen_ns:
     }
   }
 
+  const { initYml, themisBlob, vnojBlob } = await rebuildTestZipBlobs({
+    vnojCode,
+    themisCode,
+    problemContent: problem.content || '',
+    cases
+  });
+
+  return {
+    vnojCode,
+    themisCode,
+    cases,
+    maxTimeMs,
+    initYml,
+    themisBlob,
+    vnojBlob
+  };
+}
+
+export async function rebuildTestZipBlobs({ vnojCode, themisCode, problemContent = '', cases = [] }) {
+  if (!window.JSZip) throw new Error('Thư viện JSZip chưa sẵn sàng.');
+
   // Package Themis ZIP
   const zThemis = new window.JSZip();
   const tRoot = zThemis.folder(themisCode);
@@ -295,17 +316,14 @@ if "generate_input" not in _ct_gen_ns:
     if (!groupBuckets.has(c.group)) groupBuckets.set(c.group, { points: c.groupPoints, items: [] });
     groupBuckets.get(c.group).items.push(c);
   });
-  const initLines = [
-    `archive: ${vnojCode}.zip`,
-    'test_cases:'
-  ];
+  const initLines = [`archive: ${vnojCode}.zip`, 'test_cases:'];
   cases.forEach((c) => {
     const pad = String(c.index).padStart(2, '0');
     zVnoj.file(`${pad}.in`, c.inputText);
     zVnoj.file(`${pad}.out`, c.outputText);
   });
-  for (const [grpName, grpData] of groupBuckets.entries()) {
-    const pts = grpData.points || Math.round((100 / Math.max(1, groupBuckets.size)));
+  for (const [, grpData] of groupBuckets.entries()) {
+    const pts = grpData.points || Math.round(100 / Math.max(1, groupBuckets.size));
     initLines.push(`  - points: ${pts}`);
     initLines.push(`    batched:`);
     grpData.items.forEach((c) => {
@@ -315,16 +333,76 @@ if "generate_input" not in _ct_gen_ns:
   }
   const initYml = initLines.join('\n') + '\n';
   zVnoj.file('init.yml', initYml);
-  zVnoj.file('statement.md', problem.content || '');
+  zVnoj.file('statement.md', problemContent);
   const vnojBlob = await zVnoj.generateAsync({ type: 'blob' });
 
+  return { initYml, themisBlob, vnojBlob };
+}
+
+function normalizeJudgeOutput(str) {
+  return String(str || '')
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .join('\n')
+    .trim();
+}
+
+export async function verifySolutionAgainstCases({ solutionCodePy, themisCode = 'BAI1', cases = [], onStatus = () => {} }) {
+  const cleanCode = normalizePythonSource(solutionCodePy || '').trim();
+  if (!cleanCode) throw new Error('Chưa có mã nguồn Python 3 để kiểm tra.');
+  if (!cases.length) throw new Error('Chưa có bộ test case nào để kiểm tra.');
+
+  const py = await ensurePyodide(onStatus);
+  const results = [];
+  let passedCount = 0;
+  let maxTimeMs = 0;
+
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    onStatus(`Đang chấm thử Test #${c.index}/${cases.length}...`);
+    await new Promise((r) => setTimeout(r, 0));
+
+    py.globals.set('_ct_sol_code', cleanCode);
+    py.globals.set('_ct_inp_text', c.inputText);
+    py.globals.set('_ct_themis_code', themisCode);
+
+    try {
+      const outProxy = await py.runPythonAsync('_ct_run_solution(_ct_sol_code, _ct_inp_text, _ct_themis_code)');
+      const [actualRaw, ms] = outProxy.toJs();
+      outProxy.destroy();
+
+      const actualOutput = String(actualRaw || '');
+      const normActual = normalizeJudgeOutput(actualOutput);
+      const normExpected = normalizeJudgeOutput(c.outputText);
+      const isAC = normActual === normExpected;
+      if (isAC) passedCount++;
+      maxTimeMs = Math.max(maxTimeMs, ms);
+
+      results.push({
+        index: c.index,
+        verdict: isAC ? 'AC' : 'WA',
+        actualOutput: actualOutput && !actualOutput.endsWith('\n') ? `${actualOutput}\n` : actualOutput,
+        expectedOutput: c.outputText,
+        errorMsg: '',
+        timeMs: ms
+      });
+    } catch (err) {
+      results.push({
+        index: c.index,
+        verdict: 'RTE',
+        actualOutput: '',
+        expectedOutput: c.outputText,
+        errorMsg: cleanPyodideError(err),
+        timeMs: 0
+      });
+    }
+  }
+
   return {
-    vnojCode,
-    themisCode,
-    cases,
+    passedCount,
+    totalCount: cases.length,
     maxTimeMs,
-    initYml,
-    themisBlob,
-    vnojBlob
+    results
   };
 }

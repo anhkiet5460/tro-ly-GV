@@ -11,7 +11,6 @@ import { lessonPlan5512App } from '../apps/lesson-plan-5512/index.js';
 import { vaultApp } from '../apps/vault/index.js';
 import { settingsApp } from '../apps/settings/index.js';
 import { atmDataApp } from '../apps/atm-data/index.js';
-import { promptsApp } from '../apps/prompts/index.js';
 
 export const APP_REGISTRY = [
   {
@@ -78,19 +77,6 @@ export const APP_REGISTRY = [
     isNew: true,
     ctaText: 'Xem & chỉnh dữ liệu →',
     module: atmDataApp
-  },
-  {
-    id: 'prompts',
-    code: '06',
-    title: 'Quản lý Prompt & Hướng dẫn',
-    shortDesc: 'Tổng hợp toàn bộ hướng dẫn (chuẩn hóa bài tập, chấm bài, soạn KHBD 5512) để tự chỉnh sửa trực tiếp trên trình duyệt.',
-    icon: '📝',
-    accent: '#7C3AED',
-    softBg: '#F5F3FF',
-    badge: 'Tùy biến AI',
-    isNew: true,
-    ctaText: 'Chỉnh sửa Prompt →',
-    module: promptsApp
   },
   {
     id: 'settings',

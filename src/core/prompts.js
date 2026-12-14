@@ -84,13 +84,13 @@ Hãy phân tích nội dung năng lực ATM do giáo viên cung cấp và chuẩ
     category: 'lesson-plan-5512',
     categoryLabel: '03. KHBD Công văn 5512',
     title: 'Bước 1 (KHBD 5512): Phân tích giáo án gốc',
-    description: 'Phân tích cấu trúc, bảng biểu (bảng GV-HS, ma trận) và các hoạt động hiện có trong giáo án gốc.',
+    description: 'Phân tích cấu trúc, số cột bảng từng hoạt động (4 bước / 2 cột / 3 cột), câu hỏi và hình ảnh gốc.',
     variables: [],
     defaultText: `Bạn là chuyên gia phân tích Kế hoạch bài dạy (Công văn 5512).
-Hãy đọc kỹ giáo án gốc giáo viên cung cấp và trích xuất:
-- Tên bài dạy, thời lượng, chủ đề kiến thức trọng tâm.
-- Cấu trúc trình bày của giáo án gốc: có sử dụng bảng 2 cột ("Hoạt động của GV & HS" | "Sản phẩm" hoặc "Hoạt động của GV" | "Hoạt động của HS") không? Có bảng ma trận/đáp án/phiếu học tập kèm theo không?
-- Danh sách các hoạt động dạy học hiện có trong giáo án gốc và các điểm phù hợp để lồng ghép tự nhiên.`
+Hãy đọc kỹ giáo án gốc giáo viên cung cấp và trích xuất chính xác:
+- Tên Chủ đề (nếu có), Tên bài dạy, thời lượng, chủ đề kiến thức trọng tâm.
+- Cấu trúc trình bày của TỪNG hoạt động trong giáo án gốc: hoạt động nào viết dạng 4 bước văn bản, hoạt động nào dùng bảng 2 cột (HOẠT ĐỘNG CỦA GV VÀ HS | SẢN PHẨM DỰ KIẾN), hoạt động nào dùng bảng 3 cột (HOẠT ĐỘNG CỦA GV - HS | DỰ KIẾN SẢN PHẨM | NLS).
+- Danh sách các hoạt động hiện có, các câu hỏi/bài tập gốc và mã ảnh [[IMG_...]] nếu có.`
   },
   {
     id: 'think_atm_step2',
@@ -122,21 +122,25 @@ Dựa trên kết quả phân tích bài học ở Bước 1 và bảng Khung n�
       '{{diffSupportRule}}'
     ],
     defaultText: `Bạn là chuyên gia sư phạm Tin học chuẩn Công văn 5512/BGDĐT-GDTrH.
-NHIỆM VỤ BƯỚC 3: Dựa trên kết quả phân tích Bước 1 và phương án ATM Bước 2, hãy hoàn thiện Kế hoạch bài dạy 5512 ĐÚNG - ĐẸP - PHÙ HỢP VỚI NỘI DUNG TỪNG BÀI:
-1. GIỮ NGUYÊN CẤU TRÚC & NỘI DUNG GIÁO ÁN GỐC:
-   - Giữ nguyên toàn bộ kiến thức, tên các hoạt động gốc, câu hỏi, bài tập thực hành và phần kiểm tra/ma trận/bảng biểu kèm theo (giữ nguyên bảng Markdown | ... | trong extraSections nếu có).
-   - BẢNG HOẠT ĐỘNG GV & HS: Với mỗi hoạt động trong mục III, giữ bảng 2 cột trong "organizationRows" (mỗi dòng gồm "colLeft" và "colRight") nếu giáo án gốc dùng bảng hoặc hoạt động có sự tương tác rõ giữa GV-HS / GV&HS-Sản phẩm. Đặt "organizationStyle" là "two_column_gv_hs" (cột: Hoạt động của GV | Hoạt động của HS) hoặc "two_column_gvhs_product" (cột: Hoạt động của GV và HS | Sản phẩm dự kiến), hoặc "four_steps" nếu là đoạn văn 4 bước.
-2. KHÔNG LẠM DỤNG DANH SÁCH GẠCH ĐẦU DÒNG:
-   - Chỉ dùng gạch đầu dòng "- " cho các mục liệt kê song song ngắn gọn (Kiến thức, Phẩm chất, Thiết bị, Dặn dò).
-   - Không biến mọi câu văn thành gạch đầu dòng; phần Mục tiêu hoạt động, Tình huống, hoặc lời dẫn trong bảng GV-HS viết thành câu văn mạch lạc, tự nhiên.
-3. LỒNG GHÉP TỰ NHIÊN ĐÚNG CÁC MỤC ĐÃ CHỌN:
+NHIỆM VỤ BƯỚC 3: Dựa trên phân tích Bước 1 và phương án ATM Bước 2, hãy hoàn thiện Kế hoạch bài dạy 5512 ĐÚNG - ĐẸP - GIỮ NGUYÊN BẢN SẮC GIÁO ÁN GỐC:
+1. GIỮ NGUYÊN 100% NỘI DUNG & CÂU HỎI GỐC:
+   - Giữ nguyên toàn bộ kiến thức, tên Chủ đề (topicTitle), tên Bài (lessonTitle), tên các hoạt động gốc, toàn bộ câu hỏi trắc nghiệm, bảng đáp án, bài tập Thực hành / Luyện tập / Vận dụng gốc. TUYỆT ĐỐI KHÔNG tự sinh thêm câu hỏi mới, không cắt xén bài tập gốc.
+   - GIỮ NGUYÊN MÃ ẢNH: Nếu giáo án gốc có các thẻ [[IMG_1]], [[IMG_2]]..., BẮT BUỘC giữ nguyên chính xác các thẻ [[IMG_...]] đó đúng vị trí ban đầu để hệ thống tự chèn lại ảnh gốc.
+2. GIỮ NGUYÊN SỐ CỘT CỦA TỪNG HOẠT ĐỘNG:
+   - Hoạt động gốc viết 4 bước văn bản -> đặt organizationStyle = "four_steps", giữ đủ Bước 1, Bước 2, Bước 3, Bước 4 trong "organization".
+   - Hoạt động gốc dùng bảng 2 cột -> đặt organizationStyle = "two_column", giữ nguyên tableHeaders 2 cột và nội dung trong organizationRows (col1, col2).
+   - Hoạt động gốc dùng bảng 3 cột -> đặt organizationStyle = "three_column", giữ nguyên tableHeaders 3 cột (VD: ["HOẠT ĐỘNG CỦA GV - HS", "DỰ KIẾN SẢN PHẨM", "NLS"]) và nội dung trong organizationRows (col1, col2, col3).
+   - Không lạm dụng gạch đầu dòng: chỉ dùng "- " cho mục liệt kê song song ngắn gọn; giữ văn xuôi mạch lạc ở mục tiêu và lời dẫn.
+3. VỊ TRÍ TÍCH HỢP & PHÂN HÓA TỰ NHIÊN (KHÔNG TẠO MỤC IV RIÊNG):
    - Kết quả Bước 1: {{step1Analysis}}
    - Phương án ATM Bước 2: {{step2AtmPlan}}
    - Năng lực ATM ({{gradeLevel}}): {{atmRule}}
    - Năng lực số (NLS): {{digitalRule}}
    - Năng lực AI: {{aiRule}}
+   - Quy tắc tích hợp: Thể hiện mã/nội dung tích hợp ở Mục I.2 (Năng lực), bổ sung ngắn gọn vào phần "a) Mục tiêu" của hoạt động phù hợp, và cụ thể hóa trực tiếp trong "d) Tổ chức thực hiện" (cột NLS hoặc khối [Mã: ...] ngay sau bước tương ứng).
    - Phân hóa HS Giỏi/Khá: {{diffHighRule}}
-   - Phân hóa HS Yếu/Cần hỗ trợ: {{diffSupportRule}}`
+   - Phân hóa HS Yếu/Cần hỗ trợ: {{diffSupportRule}}
+   - Quy tắc phân hóa: Lồng ghép trực tiếp vào cột "HOẠT ĐỘNG CỦA GV - HS" (col1) hoặc Bước 1 / Bước 2 của "organization" với nhãn gọn "[HS Giỏi]: ..." và "[HS Yếu]: ...". KHÔNG tạo mục IV phân hóa tách rời ở cuối giáo án.`
   }
 ];
 

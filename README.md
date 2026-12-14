@@ -9,6 +9,11 @@
 4. **04. Kho lưu trữ cá nhân**: Lưu trữ bài tập, lịch sử chấm bài và KHBD 5512 trên IndexedDB.
 5. **05. Cấu hình API & Hồ sơ GV**: Thiết lập API Key dùng chung, thông tin giáo viên mặc định, sao lưu & khôi phục `.json`.
 
+## Địa chỉ GitHub & Triển khai
+- Kho mã nguồn: `https://github.com/anhkiet5460/tro-ly-GV`
+- Trang web GitHub Pages: `https://anhkiet5460.github.io/tro-ly-GV/`
+- Cập nhật nhanh: nhấp đúp `deploy-github.bat` (dùng Git nếu đã cài, hoặc tự mở trang kho GitHub).
+
 ## Cách chạy trên máy cá nhân
 - Nhấp đúp `start-app.bat` (hoặc chạy `python -m http.server 8080` trong thư mục này rồi mở `http://localhost:8080`).
 

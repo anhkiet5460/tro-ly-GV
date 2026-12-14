@@ -9,7 +9,7 @@ import { getConfig, saveConfig } from '../../core/config.js';
 import { callAI } from '../../core/aiClient.js';
 import { getPrompt } from '../../core/prompts.js';
 import { saveLessonPlan } from '../../core/storage.js';
-import { parseDocumentFile } from '../../core/fileParser.js';
+import { parseDocumentFile, fileToDataUrl } from '../../core/fileParser.js';
 import { uid, escapeHtml, showToast, setAlert } from '../../core/ui.js';
 import { LESSON_PALETTES, getPaletteById } from './palettes.js';
 import { OFFICIAL_ATM_FRAMEWORK_BY_GRADE, SAMPLE_TEACHER_KHBD_11 } from './atmData.js';
@@ -89,6 +89,7 @@ const SCHEMA_STEP2_ATM = {
 const SCHEMA_WOVEN_5512 = {
   type: 'OBJECT',
   properties: {
+    topicTitle: { type: 'STRING' },
     lessonTitle: { type: 'STRING' },
     duration: { type: 'STRING' },
     objectives: {
@@ -114,22 +115,20 @@ const SCHEMA_WOVEN_5512 = {
           content: { type: 'STRING' },
           product: { type: 'STRING' },
           organizationStyle: { type: 'STRING' },
+          tableHeaders: { type: 'ARRAY', items: { type: 'STRING' } },
           organizationRows: {
             type: 'ARRAY',
             items: {
               type: 'OBJECT',
               properties: {
-                colLeft: { type: 'STRING' },
-                colRight: { type: 'STRING' }
+                col1: { type: 'STRING' },
+                col2: { type: 'STRING' },
+                col3: { type: 'STRING' }
               },
-              required: ['colLeft', 'colRight']
+              required: ['col1', 'col2', 'col3']
             }
           },
-          organization: { type: 'STRING' },
-          atmNote: { type: 'STRING' },
-          digitalOrAiNote: { type: 'STRING' },
-          diffHigh: { type: 'STRING' },
-          diffSupport: { type: 'STRING' }
+          organization: { type: 'STRING' }
         },
         required: [
           'name',
@@ -137,33 +136,22 @@ const SCHEMA_WOVEN_5512 = {
           'content',
           'product',
           'organizationStyle',
+          'tableHeaders',
           'organizationRows',
-          'organization',
-          'atmNote',
-          'digitalOrAiNote',
-          'diffHigh',
-          'diffSupport'
+          'organization'
         ]
       }
-    },
-    differentiationSummary: {
-      type: 'OBJECT',
-      properties: {
-        highAchievers: { type: 'STRING' },
-        supportNeeded: { type: 'STRING' }
-      },
-      required: ['highAchievers', 'supportNeeded']
     },
     homework: { type: 'STRING' },
     extraSections: { type: 'STRING' }
   },
   required: [
+    'topicTitle',
     'lessonTitle',
     'duration',
     'objectives',
     'materials',
     'activities',
-    'differentiationSummary',
     'homework',
     'extraSections'
   ]
@@ -243,15 +231,19 @@ export const lessonPlan5512App = {
       : {
           id: uid('lp5512'),
           mode: 'template',
-          schoolName: cfg.defaultSchool || '',
-          departmentName: cfg.defaultDepartment || '',
-          teacherName: cfg.defaultTeacher || '',
+          headerStyle: cfg.lessonHeaderStyle || 'dam-doi',
+          schoolName: cfg.defaultSchool || 'TRƯỜNG THPT ĐẦM DƠI',
+          departmentName: cfg.defaultDepartment || 'TỔ: TIN HỌC – NGOẠI NGỮ',
+          teacherName: cfg.defaultTeacher || 'Tiêu Anh Kiệt',
           gradeLevel: cfg.lessonGrade || 'Khối 10',
-          classNames: cfg.defaultClasses || '',
+          classNames: cfg.defaultClasses || '10A1, 10A9',
           subjectName: cfg.defaultSubject || 'Tin học',
           duration: '2 tiết',
+          location: cfg.defaultLocation || 'Đầm Dơi',
           signDate: cfg.lessonSignDate || todayIso,
-          approverName: cfg.defaultApprover || '',
+          approverTitle: cfg.defaultApproverTitle || 'Tổ phó ký duyệt',
+          approverName: cfg.defaultApprover || 'Lê Quang Hoài',
+          signatureDataUrl: cfg.teacherSignatureDataUrl || '',
           paletteId: cfg.lessonPaletteId || 'navy-academic',
           options: {
             integrateATM: cfg.lessonIntegrateATM ?? true,
@@ -260,10 +252,16 @@ export const lessonPlan5512App = {
             diffHigh: cfg.lessonDiffHigh ?? true,
             diffSupport: cfg.lessonDiffSupport ?? true
           },
+          topicTitle: '',
           lessonTitle: '',
           originalContent: '',
-          integrations: null
+          extractedImages: {}
         };
+    if (!plan.extractedImages) plan.extractedImages = {};
+    if (!plan.headerStyle) plan.headerStyle = cfg.lessonHeaderStyle || 'dam-doi';
+    if (plan.signatureDataUrl === undefined) plan.signatureDataUrl = cfg.teacherSignatureDataUrl || '';
+    if (!plan.location) plan.location = cfg.defaultLocation || 'Đầm Dơi';
+    if (!plan.approverTitle) plan.approverTitle = cfg.defaultApproverTitle || 'Tổ phó ký duyệt';
 
     let atmFrameworkByGrade = structuredClone(
       cfg.atmFrameworkByGrade &&
@@ -328,20 +326,27 @@ export const lessonPlan5512App = {
         <div class="panel-body form-stack">
           <div class="form-grid-3">
             <div class="field">
-              <label for="lpTeacher">Họ và tên giáo viên</label>
-              <input type="text" id="lpTeacher" value="${escapeHtml(plan.teacherName)}" placeholder="Nguyễn Văn A" />
+              <label for="lpHeaderStyle">Mẫu đầu trang giáo án</label>
+              <select id="lpHeaderStyle">
+                <option value="dam-doi" ${plan.headerStyle === 'dam-doi' ? 'selected' : ''}>Mẫu THPT Đầm Dơi (Trường / Tổ / GV)</option>
+                <option value="quoc-hieu" ${plan.headerStyle === 'quoc-hieu' ? 'selected' : ''}>Mẫu có Quốc hiệu (Cộng hòa XHCN VN)</option>
+              </select>
             </div>
             <div class="field">
               <label for="lpSchool">Trường / Đơn vị</label>
-              <input type="text" id="lpSchool" value="${escapeHtml(plan.schoolName)}" placeholder="THPT Đầm Dơi" />
+              <input type="text" id="lpSchool" value="${escapeHtml(plan.schoolName)}" placeholder="TRƯỜNG THPT ĐẦM DƠI" />
             </div>
             <div class="field">
               <label for="lpDept">Tổ chuyên môn</label>
-              <input type="text" id="lpDept" value="${escapeHtml(plan.departmentName)}" placeholder="Tổ Tin học" />
+              <input type="text" id="lpDept" value="${escapeHtml(plan.departmentName)}" placeholder="TỔ: TIN HỌC – NGOẠI NGỮ" />
             </div>
           </div>
 
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:14px;">
+          <div class="form-grid-3">
+            <div class="field">
+              <label for="lpTeacher">Họ và tên giáo viên</label>
+              <input type="text" id="lpTeacher" value="${escapeHtml(plan.teacherName)}" placeholder="Tiêu Anh Kiệt" />
+            </div>
             <div class="field">
               <label for="lpGrade">Khối lớp (để đối chiếu ATM)</label>
               <select id="lpGrade">
@@ -351,20 +356,44 @@ export const lessonPlan5512App = {
               </select>
             </div>
             <div class="field">
-              <label for="lpClasses">Lớp dạy</label>
-              <input type="text" id="lpClasses" value="${escapeHtml(plan.classNames)}" placeholder="10A1, 10A2" />
+              <label for="lpClasses">Lớp dạy &amp; Môn học</label>
+              <div class="inline-actions" style="flex-wrap:nowrap;">
+                <input type="text" id="lpSubject" value="${escapeHtml(plan.subjectName)}" placeholder="Tin học" style="flex:1;" />
+                <input type="text" id="lpClasses" value="${escapeHtml(plan.classNames)}" placeholder="10A1, 10A9" style="flex:1.2;" />
+              </div>
             </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:14px;">
             <div class="field">
-              <label for="lpSubject">Môn học</label>
-              <input type="text" id="lpSubject" value="${escapeHtml(plan.subjectName)}" placeholder="Tin học" />
+              <label for="lpLocation">Địa danh ký</label>
+              <input type="text" id="lpLocation" value="${escapeHtml(plan.location)}" placeholder="Đầm Dơi" />
             </div>
             <div class="field">
               <label for="lpSignDate">Ngày ký tên</label>
               <input type="date" id="lpSignDate" value="${escapeHtml(plan.signDate || todayIso)}" />
             </div>
             <div class="field">
-              <label for="lpApprover">Tổ trưởng duyệt (tùy chọn)</label>
-              <input type="text" id="lpApprover" value="${escapeHtml(plan.approverName)}" placeholder="Không bắt buộc" />
+              <label for="lpApproverTitle">Chức danh người duyệt</label>
+              <input type="text" id="lpApproverTitle" value="${escapeHtml(plan.approverTitle)}" placeholder="Tổ phó ký duyệt" />
+            </div>
+            <div class="field">
+              <label for="lpApprover">Họ tên người duyệt</label>
+              <input type="text" id="lpApprover" value="${escapeHtml(plan.approverName)}" placeholder="Lê Quang Hoài" />
+            </div>
+          </div>
+
+          <div class="row-between" style="padding:10px 12px;border:1px dashed var(--border-strong);border-radius:4px;background:var(--surface-subtle);">
+            <div class="inline-actions">
+              <strong style="font-size:13px;">✍️ Ảnh chữ ký giáo viên (tự động chèn vào cuối giáo án):</strong>
+              <span id="lpSigPreviewWrap"></span>
+            </div>
+            <div class="inline-actions">
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                📎 Tải ảnh chữ ký (.png / .jpg)
+                <input type="file" id="lpSigFile" accept=".png,.jpg,.jpeg,.webp" hidden />
+              </label>
+              <button type="button" class="btn btn-danger btn-sm" id="lpBtnRemoveSig" ${plan.signatureDataUrl ? '' : 'hidden'}>Xóa chữ ký</button>
             </div>
           </div>
 
@@ -461,13 +490,16 @@ export const lessonPlan5512App = {
     const elPreviewTitle = container.querySelector('#lpPreviewTitle');
 
     const syncAdminToPlanAndSave = () => {
+      plan.headerStyle = container.querySelector('#lpHeaderStyle').value;
       plan.teacherName = container.querySelector('#lpTeacher').value.trim();
       plan.schoolName = container.querySelector('#lpSchool').value.trim();
       plan.departmentName = container.querySelector('#lpDept').value.trim();
       plan.gradeLevel = container.querySelector('#lpGrade').value;
       plan.classNames = container.querySelector('#lpClasses').value.trim();
       plan.subjectName = container.querySelector('#lpSubject').value.trim();
+      plan.location = container.querySelector('#lpLocation').value.trim();
       plan.signDate = container.querySelector('#lpSignDate').value;
+      plan.approverTitle = container.querySelector('#lpApproverTitle').value.trim();
       plan.approverName = container.querySelector('#lpApprover').value.trim();
       plan.options = {
         integrateATM: container.querySelector('#lpOptATM').checked,
@@ -478,13 +510,17 @@ export const lessonPlan5512App = {
       };
 
       saveConfig({
+        lessonHeaderStyle: plan.headerStyle,
         defaultTeacher: plan.teacherName,
         defaultSchool: plan.schoolName,
         defaultDepartment: plan.departmentName,
         lessonGrade: plan.gradeLevel,
         defaultClasses: plan.classNames,
         defaultSubject: plan.subjectName,
+        defaultLocation: plan.location,
+        defaultApproverTitle: plan.approverTitle,
         defaultApprover: plan.approverName,
+        teacherSignatureDataUrl: plan.signatureDataUrl || '',
         lessonPaletteId: plan.paletteId,
         lessonSignDate: plan.signDate,
         lessonIntegrateATM: plan.options.integrateATM,
@@ -495,6 +531,18 @@ export const lessonPlan5512App = {
         atmFrameworkRaw: container.querySelector('#lpAtmRaw').value,
         atmFrameworkByGrade
       });
+    };
+
+    const renderSigPreview = () => {
+      const wrap = container.querySelector('#lpSigPreviewWrap');
+      const rmBtn = container.querySelector('#lpBtnRemoveSig');
+      if (plan.signatureDataUrl) {
+        wrap.innerHTML = `<img src="${plan.signatureDataUrl}" alt="Chữ ký" style="height:34px;border:1px solid var(--border);background:#fff;padding:2px 6px;border-radius:3px;" />`;
+        rmBtn.hidden = false;
+      } else {
+        wrap.innerHTML = '<span class="hint">Chưa tải ảnh chữ ký</span>';
+        rmBtn.hidden = true;
+      }
     };
 
     const renderAtmTable = () => {
@@ -637,13 +685,38 @@ export const lessonPlan5512App = {
 
     // Live sync when teacher edits metadata or toggles
     [
-      '#lpTeacher', '#lpSchool', '#lpDept', '#lpGrade', '#lpClasses', '#lpSubject', '#lpSignDate', '#lpApprover',
+      '#lpHeaderStyle', '#lpTeacher', '#lpSchool', '#lpDept', '#lpGrade', '#lpClasses', '#lpSubject',
+      '#lpLocation', '#lpSignDate', '#lpApproverTitle', '#lpApprover',
       '#lpOptATM', '#lpOptDigital', '#lpOptAI', '#lpOptHigh', '#lpOptSupport'
     ].forEach((sel) => {
       container.querySelector(sel).addEventListener('change', () => {
         syncAdminToPlanAndSave();
         renderPreview();
       });
+    });
+
+    container.querySelector('#lpSigFile').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        plan.signatureDataUrl = await fileToDataUrl(file);
+        syncAdminToPlanAndSave();
+        renderSigPreview();
+        renderPreview();
+        showToast('Đã lưu ảnh chữ ký giáo viên!');
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    container.querySelector('#lpBtnRemoveSig').addEventListener('click', () => {
+      plan.signatureDataUrl = '';
+      syncAdminToPlanAndSave();
+      renderSigPreview();
+      renderPreview();
+      showToast('Đã xóa ảnh chữ ký.');
     });
 
     // Preview standard template configured from start
@@ -672,7 +745,13 @@ export const lessonPlan5512App = {
         if (parsed.kind === 'text') {
           container.querySelector('#lpRawSource').value = parsed.extractedText;
           plan.originalContent = parsed.extractedText;
-          showToast(`Đã đọc KHBD gốc từ ${parsed.filename}`);
+          plan.extractedImages = parsed.extractedImages || {};
+          const imgCount = Object.keys(plan.extractedImages).length;
+          showToast(
+            imgCount
+              ? `Đã đọc KHBD gốc từ ${parsed.filename} và trích xuất ${imgCount} ảnh minh họa!`
+              : `Đã đọc KHBD gốc từ ${parsed.filename}`
+          );
         } else {
           mediaAttachment = parsed;
           renderMediaBar();
@@ -760,20 +839,20 @@ export const lessonPlan5512App = {
             ? `CÓ — tích hợp theo phương án Bước 2 (${step2.atmCode}): ${step2.integrationPlan}`
             : 'KHÔNG — để chuỗi rỗng "".',
           digitalRule: opts.integrateDigital
-            ? 'CÓ — viết digitalCompetency trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp (dạng gạch đầu dòng "- ").'
+            ? 'CÓ — viết mã & mô tả NLS trong Mục I.2, bổ sung vào Mục tiêu hoạt động và cụ thể hóa trong Tổ chức thực hiện (cột NLS hoặc khối [Mã: ...]).'
             : 'KHÔNG — để chuỗi rỗng "".',
           aiRule: opts.integrateAI
-            ? 'CÓ — viết aiCompetency trong Mục I.2 và lồng ghép vào digitalOrAiNote của hoạt động phù hợp (dạng gạch đầu dòng "- ").'
+            ? 'CÓ — viết Năng lực AI trong Mục I.2, bổ sung vào Mục tiêu hoạt động và cụ thể hóa trong Tổ chức thực hiện.'
             : 'KHÔNG — để chuỗi rỗng "".',
           diffHighRule: opts.diffHigh
-            ? 'CÓ — bổ sung yêu cầu mở rộng/nâng cao gắn trực tiếp với bài tập gốc trong diffHigh từng hoạt động và differentiationSummary.highAchievers (dạng "- ").'
-            : 'KHÔNG — để chuỗi rỗng "".',
+            ? 'CÓ — lồng ghép trực tiếp vào cột HOẠT ĐỘNG CỦA GV - HS (hoặc Bước 1/Bước 2) với nhãn [HS Giỏi]: ...'
+            : 'KHÔNG — không thêm nhãn [HS Giỏi].',
           diffSupportRule: opts.diffSupport
-            ? 'CÓ — bổ sung gợi ý từng bước gắn trực tiếp với bài tập gốc trong diffSupport từng hoạt động và differentiationSummary.supportNeeded (dạng "- ").'
-            : 'KHÔNG — để chuỗi rỗng "".'
+            ? 'CÓ — lồng ghép trực tiếp vào cột HOẠT ĐỘNG CỦA GV - HS (hoặc Bước 1/Bước 2) với nhãn [HS Yếu]: ...'
+            : 'KHÔNG — không thêm nhãn [HS Yếu].'
         });
 
-        const userPrompt = `Thông tin hành chính: Trường ${plan.schoolName} | ${plan.departmentName} | GV: ${plan.teacherName} | Lớp: ${plan.classNames}\n\nNội dung KHBD gốc cần giữ nguyên:\n${rawSource || '(Đọc từ tệp PDF đính kèm)'}`;
+        const userPrompt = `Thông tin hành chính: Trường ${plan.schoolName} | ${plan.departmentName} | GV: ${plan.teacherName} | Lớp: ${plan.classNames}\n\nNội dung KHBD gốc cần giữ nguyên 100% câu hỏi/bài tập và thẻ [[IMG_...]]:\n${rawSource || '(Đọc từ tệp PDF đính kèm)'}`;
 
         const res = await callAI({
           systemPrompt,
@@ -788,19 +867,19 @@ export const lessonPlan5512App = {
 
         plan.mode = 'woven';
         plan.originalContent = rawSource || '(KHBD đính kèm từ tệp PDF)';
+        plan.topicTitle = res.topicTitle || plan.topicTitle || '';
         plan.lessonTitle = res.lessonTitle || step1.lessonTitle || plan.lessonTitle || 'Kế hoạch bài dạy';
-        plan.duration = res.duration || step1.duration || plan.duration || '1 tiết';
+        plan.duration = res.duration || step1.duration || plan.duration || '2 tiết';
         plan.objectives = res.objectives || { knowledge: '', competencies: '', atmCompetency: '', digitalCompetency: '', aiCompetency: '', qualities: '' };
         plan.materials = res.materials || '';
         plan.activities = Array.isArray(res.activities) ? res.activities : [];
-        plan.differentiationSummary = res.differentiationSummary || { highAchievers: '', supportNeeded: '' };
         plan.homework = res.homework || '';
         plan.extraSections = res.extraSections || '';
 
         showPreview = true;
         renderPreview();
         await saveLessonPlan(plan);
-        setAlert(elAlert, 'Hoàn tất 3 bước! Đã lồng ghép & định dạng lại toàn bộ KHBD (giữ nguyên nội dung gốc) và lưu vào Kho.', 'success');
+        setAlert(elAlert, 'Hoàn tất 3 bước! Đã giữ nguyên số cột bảng, câu hỏi/ảnh gốc và lồng ghép các nội dung đã chọn.', 'success');
       } catch (err) {
         setAlert(elAlert, err.message, 'error');
       }
@@ -827,6 +906,7 @@ export const lessonPlan5512App = {
     renderAtmTable();
     renderPalettes();
     renderMediaBar();
+    renderSigPreview();
     if (showPreview) renderPreview();
   }
 };

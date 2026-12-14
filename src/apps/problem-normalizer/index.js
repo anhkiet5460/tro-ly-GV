@@ -11,7 +11,9 @@ import {
   normalizeVnojCode,
   toThemisCode,
   normalizePythonSource,
-  generateTestSuiteInBrowser
+  generateTestSuiteInBrowser,
+  verifySolutionAgainstCases,
+  rebuildTestZipBlobs
 } from '../../core/pyodide.js';
 import {
   uid,
@@ -368,16 +370,46 @@ export const problemNormalizerApp = {
                 </div>
               </div>
 
+              <!-- Test Suite Verification Panel -->
+              <div class="panel" style="margin-bottom:0;border-color:var(--cobalt);">
+                <div class="panel-header">
+                  <h3 class="panel-title">🧪 Kiểm tra bộ Test với Code giải (Chấm thử trực tiếp)</h3>
+                  <div class="mode-group" id="pnVerifyModeGroup">
+                    <button type="button" class="mode-btn active" data-vmode="system">🤖 Code tự động của hệ thống</button>
+                    <button type="button" class="mode-btn" data-vmode="teacher">👨‍🏫 Code giải chuẩn của GV</button>
+                  </div>
+                </div>
+                <div class="panel-body form-stack">
+                  <div class="row-between">
+                    <span class="hint" id="pnVerifyModeHint">Chạy đối chiếu tất cả bộ test với lời giải Python 3 của hệ thống (hoặc cho AI sinh lời giải độc lập để kiểm chứng chéo).</span>
+                    <div class="inline-actions">
+                      <button type="button" class="btn btn-amber btn-sm" id="pnBtnAiAltSol">⚡ AI viết code kiểm chứng độc lập</button>
+                      <label class="btn btn-secondary btn-sm" id="pnLblUploadSol" style="cursor:pointer;" hidden>
+                        📎 Nạp tệp .py
+                        <input type="file" id="pnVerifyFileInput" accept=".py,.txt" hidden />
+                      </label>
+                    </div>
+                  </div>
+                  <textarea id="pnVerifyCode" class="mono" rows="7" placeholder="Dán code giải chuẩn Python 3 vào đây (hỗ trợ stdin/stdout hoặc file .INP/.OUT)..."></textarea>
+                  <div class="row-between">
+                    <button type="button" class="btn btn-secondary btn-sm" id="pnBtnApplyVerifyOutputs" hidden>↻ Cập nhật Output bộ Test theo Code này (.zip)</button>
+                    <button type="button" class="btn btn-emerald" id="pnBtnRunVerify" style="margin-left:auto;">▶ Chạy kiểm tra tất cả Test</button>
+                  </div>
+                  <div class="alert" id="pnVerifyAlert" hidden></div>
+                </div>
+              </div>
+
               <div class="table-wrap max-h-340">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th style="width:76px;">Test</th>
-                      <th style="width:130px;">Nhóm</th>
+                      <th style="width:70px;">Test</th>
+                      <th style="width:120px;">Nhóm</th>
                       <th>Mô tả</th>
-                      <th style="width:110px;">Dung lượng</th>
-                      <th style="width:90px;">Thời gian</th>
-                      <th style="width:70px;">Xem</th>
+                      <th style="width:100px;">Dung lượng</th>
+                      <th style="width:85px;">Thời gian</th>
+                      <th style="width:92px;">Kiểm tra</th>
+                      <th style="width:68px;">Xem</th>
                     </tr>
                   </thead>
                   <tbody id="pnCasesTbody"></tbody>
@@ -804,6 +836,187 @@ export const problemNormalizerApp = {
 
     container.querySelector('#pnBtnAiScript').addEventListener('click', writeGenScript);
 
+    let verifyMode = 'system';
+    let lastVerifyMap = new Map();
+    const elVerifyCode = container.querySelector('#pnVerifyCode');
+    const elVerifyAlert = container.querySelector('#pnVerifyAlert');
+    const elVerifyModeHint = container.querySelector('#pnVerifyModeHint');
+    const elBtnAiAltSol = container.querySelector('#pnBtnAiAltSol');
+    const elLblUploadSol = container.querySelector('#pnLblUploadSol');
+    const elBtnApplyOutputs = container.querySelector('#pnBtnApplyVerifyOutputs');
+
+    const renderCasesTable = () => {
+      if (!state.bundle) return;
+      const tbody = container.querySelector('#pnCasesTbody');
+      tbody.innerHTML = state.bundle.cases
+        .map((c) => {
+          const vr = lastVerifyMap.get(c.index);
+          const badgeHtml = !vr
+            ? '<span class="hint">—</span>'
+            : vr.verdict === 'AC'
+            ? `<span class="score-pill score-high">AC (${vr.timeMs}ms)</span>`
+            : `<span class="score-pill score-low">${escapeHtml(vr.verdict)}</span>`;
+          return `
+          <tr>
+            <td><strong>#${c.index}</strong></td>
+            <td>${escapeHtml(c.group)}</td>
+            <td>${escapeHtml(c.description)}</td>
+            <td>${c.bytes} bytes</td>
+            <td>${c.timeMs} ms</td>
+            <td>${badgeHtml}</td>
+            <td><button type="button" class="btn btn-secondary btn-sm" data-view-case="${c.index}">Xem</button></td>
+          </tr>`;
+        })
+        .join('');
+
+      tbody.querySelectorAll('[data-view-case]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const c = state.bundle.cases.find((x) => x.index === Number(b.dataset.viewCase));
+          if (!c) return;
+          const vr = lastVerifyMap.get(c.index);
+          const verifyBlock = vr
+            ? `<div style="margin-top:12px;">
+                <strong>Kết quả Code kiểm tra (${escapeHtml(vr.verdict)} — ${vr.timeMs} ms)</strong>
+                <pre class="clean-pre">${escapeHtml((vr.errorMsg || vr.actualOutput || '').slice(0, 4000))}</pre>
+              </div>`
+            : '';
+          openModal({
+            title: `Test #${c.index} — ${c.group}${vr ? ` [${vr.verdict}]` : ''}`,
+            wide: true,
+            bodyHtml: `
+              <div class="form-grid-2">
+                <div><strong>Input</strong><pre class="clean-pre">${escapeHtml(c.inputText.slice(0, 4000))}</pre></div>
+                <div><strong>Output bộ Test (Expected)</strong><pre class="clean-pre">${escapeHtml(c.outputText.slice(0, 4000))}</pre></div>
+              </div>
+              ${verifyBlock}`
+          });
+        });
+      });
+    };
+
+    const setVerifyMode = (mode) => {
+      verifyMode = mode;
+      container.querySelectorAll('#pnVerifyModeGroup .mode-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.vmode === mode);
+      });
+      if (mode === 'system') {
+        elVerifyModeHint.textContent =
+          'Chạy đối chiếu tất cả bộ test với lời giải Python 3 của hệ thống (hoặc cho AI sinh lời giải độc lập để kiểm chứng chéo).';
+        elBtnAiAltSol.hidden = false;
+        elLblUploadSol.hidden = true;
+        elVerifyCode.value = state.problem.solutionCodePy || elSolPy.value || '';
+      } else {
+        elVerifyModeHint.textContent =
+          'Dán code giải chuẩn Python 3 của giáo viên (hoặc nạp tệp .py) để chấm thử trên toàn bộ test vừa sinh.';
+        elBtnAiAltSol.hidden = true;
+        elLblUploadSol.hidden = false;
+        if (elVerifyCode.value.trim() === (state.problem.solutionCodePy || '').trim()) {
+          elVerifyCode.value = '';
+        }
+      }
+    };
+
+    container.querySelector('#pnVerifyModeGroup').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-vmode]');
+      if (btn) setVerifyMode(btn.dataset.vmode);
+    });
+
+    container.querySelector('#pnVerifyFileInput').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      elVerifyCode.value = await file.text();
+      showToast(`Đã nạp mã nguồn từ ${file.name}`);
+      e.target.value = '';
+    });
+
+    elBtnAiAltSol.addEventListener('click', async () => {
+      syncUIToProblem();
+      setAlert(elVerifyAlert, 'AI đang viết lời giải Python 3 độc lập (cách giải khác / vét cạn) để đối chiếu chéo...', 'info');
+      try {
+        const raw = await callAI({
+          systemPrompt:
+            'Viết 1 lời giải Python 3 độc lập (dùng cách tiếp cận khác hoặc đơn giản/chắc chắn nhất) đọc sys.stdin.read() và in print() để kiểm chứng chéo bộ test. Chỉ trả về 1 khối ```python ... ```.',
+          userPrompt: `Bài: ${state.problem.title}\n\nĐề bài:\n${state.problem.content}`,
+          expectJson: false,
+          temperature: 0.3,
+          maxOutputTokens: 4096
+        });
+        elVerifyCode.value = normalizePythonSource(extractCodeFromText(raw));
+        setAlert(elVerifyAlert, 'Đã sinh lời giải kiểm chứng độc lập! Bấm "Chạy kiểm tra tất cả Test" để đối chiếu.', 'success');
+      } catch (err) {
+        setAlert(elVerifyAlert, err.message, 'error');
+      }
+    });
+
+    container.querySelector('#pnBtnRunVerify').addEventListener('click', async () => {
+      if (!state.bundle) return setAlert(elVerifyAlert, 'Cần chạy sinh bộ Test trước khi kiểm tra.', 'warn');
+      const codeToRun = elVerifyCode.value.trim();
+      if (!codeToRun) return setAlert(elVerifyAlert, 'Vui lòng nhập hoặc nạp mã nguồn Python 3 để kiểm tra.', 'warn');
+
+      elBtnApplyOutputs.hidden = true;
+      try {
+        const summary = await verifySolutionAgainstCases({
+          solutionCodePy: codeToRun,
+          themisCode: state.bundle.themisCode,
+          cases: state.bundle.cases,
+          onStatus: (msg) => setAlert(elVerifyAlert, msg, 'info')
+        });
+        lastVerifyMap = new Map(summary.results.map((r) => [r.index, r]));
+        renderCasesTable();
+
+        const failCount = summary.totalCount - summary.passedCount;
+        if (failCount === 0) {
+          setAlert(
+            elVerifyAlert,
+            `✅ Đạt ${summary.passedCount}/${summary.totalCount} Test (AC 100% — max ${summary.maxTimeMs} ms). Bộ test hoàn toàn khớp với code giải!`,
+            'success'
+          );
+        } else {
+          const badList = summary.results
+            .filter((r) => r.verdict !== 'AC')
+            .map((r) => `#${r.index} (${r.verdict})`)
+            .join(', ');
+          setAlert(
+            elVerifyAlert,
+            `⚠️ Đạt ${summary.passedCount}/${summary.totalCount} Test — Lệch ở ${failCount} test: ${badList}. Bấm "Xem" ở từng test để so sánh Input / Expected / Actual.`,
+            'warn'
+          );
+          const hasAnyRunnable = summary.results.some((r) => r.verdict !== 'RTE');
+          if (verifyMode === 'teacher' && hasAnyRunnable) {
+            elBtnApplyOutputs.hidden = false;
+          }
+        }
+      } catch (err) {
+        setAlert(elVerifyAlert, err.message, 'error');
+      }
+    });
+
+    elBtnApplyOutputs.addEventListener('click', async () => {
+      if (!state.bundle || !lastVerifyMap.size) return;
+      state.bundle.cases.forEach((c) => {
+        const vr = lastVerifyMap.get(c.index);
+        if (vr && vr.verdict !== 'RTE') {
+          c.outputText = vr.actualOutput;
+          c.bytes = c.inputText.length + c.outputText.length;
+          vr.expectedOutput = vr.actualOutput;
+          vr.verdict = 'AC';
+        }
+      });
+      const rebuilt = await rebuildTestZipBlobs({
+        vnojCode: state.bundle.vnojCode,
+        themisCode: state.bundle.themisCode,
+        problemContent: state.problem.content || '',
+        cases: state.bundle.cases
+      });
+      state.bundle.initYml = rebuilt.initYml;
+      state.bundle.themisBlob = rebuilt.themisBlob;
+      state.bundle.vnojBlob = rebuilt.vnojBlob;
+      elBtnApplyOutputs.hidden = true;
+      renderCasesTable();
+      setAlert(elVerifyAlert, '✅ Đã cập nhật Output bộ Test theo Code giải chuẩn của GV và đóng gói lại .zip Themis / VNOJ!', 'success');
+      showToast('Đã cập nhật lại gói .zip theo Code giải chuẩn của GV!');
+    });
+
     container.querySelector('#pnBtnRunGen').addEventListener('click', async () => {
       syncUIToProblem();
       try {
@@ -814,40 +1027,17 @@ export const problemNormalizerApp = {
           onStatus: (msg) => setAlert(elAlert3, msg, 'info')
         });
         state.bundle = bundle;
+        lastVerifyMap = new Map();
+        elBtnApplyOutputs.hidden = true;
+        setAlert(elVerifyAlert, '');
         container.querySelector('#pnBundleWrap').hidden = false;
         container.querySelector('#pnThemisHint').innerHTML = `Cấu trúc <code>${escapeHtml(bundle.themisCode)}/Test01/${escapeHtml(bundle.themisCode)}.INP &amp; .OUT</code>`;
         container.querySelector('#pnVnojHint').innerHTML = `Mã <code>${escapeHtml(bundle.vnojCode)}</code>, kèm <code>init.yml</code>, <code>statement.md</code>`;
         container.querySelector('#pnInitYmlPre').textContent = bundle.initYml;
-
-        const tbody = container.querySelector('#pnCasesTbody');
-        tbody.innerHTML = bundle.cases
-          .map(
-            (c) => `
-          <tr>
-            <td><strong>#${c.index}</strong></td>
-            <td>${escapeHtml(c.group)}</td>
-            <td>${escapeHtml(c.description)}</td>
-            <td>${c.bytes} bytes</td>
-            <td>${c.timeMs} ms</td>
-            <td><button type="button" class="btn btn-secondary btn-sm" data-view-case="${c.index}">Xem</button></td>
-          </tr>`
-          )
-          .join('');
-        tbody.querySelectorAll('[data-view-case]').forEach((b) => {
-          b.addEventListener('click', () => {
-            const c = bundle.cases.find((x) => x.index === Number(b.dataset.viewCase));
-            if (!c) return;
-            openModal({
-              title: `Test #${c.index} — ${c.group}`,
-              wide: true,
-              bodyHtml: `
-                <div class="form-grid-2">
-                  <div><strong>Input</strong><pre class="clean-pre">${escapeHtml(c.inputText.slice(0, 4000))}</pre></div>
-                  <div><strong>Output</strong><pre class="clean-pre">${escapeHtml(c.outputText.slice(0, 4000))}</pre></div>
-                </div>`
-            });
-          });
-        });
+        if (verifyMode === 'system') {
+          elVerifyCode.value = state.problem.solutionCodePy || elSolPy.value || '';
+        }
+        renderCasesTable();
 
         setAlert(elAlert3, `Hoàn tất! Đã sinh ${bundle.cases.length} test case (max ${bundle.maxTimeMs} ms).`, 'success');
       } catch (err) {

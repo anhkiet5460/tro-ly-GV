@@ -1,12 +1,31 @@
 // ============================================================================
 // 5512 LESSON PLAN PREVIEW, WORD (.DOCX) & PDF EXPORTER
 // Supports:
-//  - Restrained bullet lists + natural prose
-//  - 2-column Activity Tables (GV | HS, or GV & HS | Sản phẩm dự kiến)
-//  - Markdown pipe tables (| ... |) in content & extraSections (Ma trận, Đáp án)
+//  - Flexible Header: 'dam-doi' (Trường/Tổ/GV) or 'quoc-hieu' (Cộng hòa XHCN VN)
+//  - Custom Approver Title, Location, Date & Embedded Teacher Signature Image
+//  - Activity Column Preservation: 'four_steps', 'two_column', 'three_column'
+//  - Embedded .docx Images via [[IMG_1]] placeholders in HTML, PDF & DOCX
+//  - Inline [HS Giỏi] / [HS Yếu] differentiation (no separate Section IV)
 // ============================================================================
 
 import { escapeHtml, formatVietnameseSignDate, slugifyFilename, downloadBlob, showToast } from '../../core/ui.js';
+
+function dataUrlToUint8Array(dataUrl) {
+  const comma = String(dataUrl || '').indexOf(',');
+  if (comma < 0) return null;
+  const b64 = dataUrl.slice(comma + 1);
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function fitImageDims(w, h, maxW = 360, maxH = 220) {
+  const nw = Number(w) || 320;
+  const nh = Number(h) || 180;
+  const scale = Math.min(1, maxW / nw, maxH / nh);
+  return { width: Math.max(40, Math.round(nw * scale)), height: Math.max(24, Math.round(nh * scale)) };
+}
 
 function parseMarkdownTableBlock(lines, startIdx) {
   const rows = [];
@@ -18,17 +37,29 @@ function parseMarkdownTableBlock(lines, startIdx) {
       .replace(/\|$/, '')
       .split('|')
       .map((c) => c.trim());
-    // Skip separator row like |---|---|
     const isSep = cells.every((c) => /^:?-{2,}:?$/.test(c));
-    if (!isSep && cells.some(Boolean)) {
-      rows.push(cells);
-    }
+    if (!isSep && cells.some(Boolean)) rows.push(cells);
     i++;
   }
   return { rows, nextIdx: i };
 }
 
-function renderLinesHtml(text, primaryHex = '#1E3A8A', softHex = '#EFF6FF') {
+function formatInlineTokensHtml(text, extractedImages = {}) {
+  let safe = escapeHtml(text);
+  // Highlight [HS Giỏi] and [HS Yếu] inline tags subtly
+  safe = safe
+    .replace(/\[HS Giỏi\]/gi, '<strong style="color:#047857;">[HS Giỏi]</strong>')
+    .replace(/\[HS Yếu\]/gi, '<strong style="color:#B45309;">[HS Yếu]</strong>');
+  // Replace [[IMG_x]] with actual extracted images
+  safe = safe.replace(/\[\[(IMG_\d+)\]\]/g, (_, imgId) => {
+    const img = extractedImages?.[imgId];
+    if (!img?.dataUrl) return `<em style="color:#64748B;">[${imgId}]</em>`;
+    return `<img src="${img.dataUrl}" alt="${imgId}" style="max-width:100%;max-height:240px;display:block;margin:6px auto;border:1px solid #E2E8F0;" />`;
+  });
+  return safe;
+}
+
+function renderLinesHtml(text, primaryHex = '#1E3A8A', softHex = '#EFF6FF', extractedImages = {}) {
   const lines = String(text || '')
     .replace(/\r\n/g, '\n')
     .split('\n')
@@ -62,14 +93,17 @@ function renderLinesHtml(text, primaryHex = '#1E3A8A', softHex = '#EFF6FF') {
           <thead><tr>${head
             .map(
               (c) =>
-                `<th style="border:1px solid #94A3B8;padding:6px 8px;background:${softHex};color:${primaryHex};text-align:left;">${escapeHtml(c)}</th>`
+                `<th style="border:1px solid #94A3B8;padding:6px 8px;background:${softHex};color:${primaryHex};text-align:left;">${formatInlineTokensHtml(c, extractedImages)}</th>`
             )
             .join('')}</tr></thead>
           <tbody>${body
             .map(
               (r) =>
                 `<tr>${r
-                  .map((c) => `<td style="border:1px solid #CBD5E1;padding:6px 8px;vertical-align:top;">${escapeHtml(c)}</td>`)
+                  .map(
+                    (c) =>
+                      `<td style="border:1px solid #CBD5E1;padding:6px 8px;vertical-align:top;">${formatInlineTokensHtml(c, extractedImages)}</td>`
+                  )
                   .join('')}</tr>`
             )
             .join('')}</tbody>
@@ -85,13 +119,13 @@ function renderLinesHtml(text, primaryHex = '#1E3A8A', softHex = '#EFF6FF') {
         html += '<ul style="margin:4px 0 6px;padding-left:20px;">';
         inList = true;
       }
-      html += `<li style="margin:2px 0;">${escapeHtml(bulletMatch[1])}</li>`;
+      html += `<li style="margin:2px 0;">${formatInlineTokensHtml(bulletMatch[1], extractedImages)}</li>`;
     } else {
       if (inList) {
         html += '</ul>';
         inList = false;
       }
-      html += `<p style="margin:4px 0;">${escapeHtml(line)}</p>`;
+      html += `<p style="margin:4px 0;">${formatInlineTokensHtml(line, extractedImages)}</p>`;
     }
     i++;
   }
@@ -105,114 +139,134 @@ export function buildStandardTemplatePlan(plan) {
   return {
     ...plan,
     mode: 'template',
-    lessonTitle: plan.lessonTitle || '[Tên bài dạy — Mẫu giáo án chuẩn Công văn 5512]',
+    topicTitle: plan.topicTitle || 'CHỦ ĐỀ 1. MÁY TÍNH VÀ XÃ HỘI TRI THỨC',
+    lessonTitle: plan.lessonTitle || 'BÀI 1: THÔNG TIN VÀ XỬ LÍ THÔNG TIN',
+    duration: plan.duration || '2 tiết',
     objectives: {
-      knowledge: '- [Kiến thức trọng tâm của bài học giữ nguyên theo giáo án gốc]',
+      knowledge:
+        '- Phân biệt được thông tin và dữ liệu.\n- Trình bày được đơn vị lưu trữ dữ liệu.\n- Nêu được sự ưu việt của việc sử dụng lưu trữ, xử lí và truyền thông số.',
       competencies:
-        'Năng lực chung: Tự chủ và tự học, giao tiếp và hợp tác, giải quyết vấn đề và sáng tạo.\nNăng lực đặc thù: [Năng lực chuyên biệt môn học theo giáo án gốc]',
-      atmCompetency: opts.integrateATM ? '[Lồng ghép chỉ báo Năng lực An toàn mạng (ATM) theo Khối & Bài]' : '',
-      digitalCompetency: opts.integrateDigital ? '[Lồng ghép chỉ báo Năng lực số (NLS) phù hợp với bài học]' : '',
-      aiCompetency: opts.integrateAI ? '[Lồng ghép Năng lực AI: ứng dụng & kiểm chứng AI có trách nhiệm]' : '',
-      qualities: '- Chăm chỉ, cẩn thận, trung thực, trách nhiệm trong học tập và thực hành.'
+        'Năng lực chung: Tự chủ và tự học, giao tiếp và hợp tác, giải quyết vấn đề và sáng tạo.\nNăng lực riêng: Chuyển đổi giữa các đơn vị đo lượng thông tin.',
+      atmCompetency: opts.integrateATM ? '[Lồng ghép chỉ báo Năng lực An toàn mạng (ATM) theo Khối & Bài nếu có trong khung]' : '',
+      digitalCompetency: opts.integrateDigital
+        ? '- 1.1.NC1a: Khai thác thông tin từ nguồn học liệu số dưới sự hướng dẫn của GV.\n- 5.2.NC1b: Áp dụng công cụ số phù hợp để giải quyết vấn đề.'
+        : '',
+      aiCompetency: opts.integrateAI
+        ? '- 6.1.NC1a: Sử dụng công cụ AI hoặc học liệu do AI tạo ra để tiếp nhận thông tin và kiểm chứng kết quả.'
+        : '',
+      qualities: '- Chăm chỉ, cẩn thận, tích cực xây dựng bài và hợp tác nhóm.'
     },
     materials:
-      '- Giáo viên: Kế hoạch bài dạy, máy chiếu, phiếu học tập, học liệu số.\n- Học sinh: SGK, vở ghi, máy tính / thiết bị thực hành.',
+      '- GV: KHBD, SGK, bài trình chiếu, máy chiếu, học liệu số / bộ câu hỏi Quizizz.\n- HS: SGK, vở ghi, thiết bị thực hành.',
     activities: [
       {
-        name: 'A. Hoạt động khởi động (Mở đầu)',
-        objective: 'Tạo hứng thú và kết nối kiến thức nền cho bài học mới.',
-        content: 'GV nêu tình huống hoặc câu hỏi gợi mở liên quan đến bài học.',
-        product: 'Câu trả lời ban đầu của học sinh.',
-        organizationStyle: 'two_column_gv_hs',
-        organizationRows: [
-          {
-            colLeft: 'Bước 1 (Chuyển giao): GV chiếu câu hỏi/tình huống khởi động.\nBước 3 (Báo cáo): Mời 1-2 HS trả lời, GV chốt vấn đề vào bài.',
-            colRight: 'Bước 2 (Thực hiện): HS suy nghĩ cá nhân hoặc trao đổi cặp đôi.\nBước 4 (Tiếp nhận): HS lắng nghe và ghi nhận nhiệm vụ bài học.'
-          }
-        ],
-        organization: '',
-        atmNote: opts.integrateATM ? '[Gắn tình huống / lưu ý ATM vào khởi động nếu phù hợp]' : '',
-        digitalOrAiNote: opts.integrateDigital || opts.integrateAI ? '[Hoạt động số / AI minh họa]' : '',
-        diffHigh: opts.diffHigh ? '[Câu hỏi mở rộng cho HS Giỏi/Khá]' : '',
-        diffSupport: opts.diffSupport ? '[Gợi ý trực quan cho HS Yếu]' : ''
-      },
-      {
-        name: 'B. Hoạt động hình thành kiến thức / Thực hành 1',
-        objective: 'Giúp học sinh nắm vững kiến thức trọng tâm và thao tác chuẩn.',
-        content: 'Tìm hiểu nội dung cốt lõi và thực hành theo hướng dẫn.',
-        product: 'Nội dung ghi chép, sơ đồ hoặc kết quả thực hành trên máy.',
-        organizationStyle: 'two_column_gvhs_product',
-        organizationRows: [
-          {
-            colLeft: 'Bước 1: GV giao nhiệm vụ tìm hiểu/thực hành theo nhóm.\nBước 2: HS thảo luận và thực hiện trên máy.\nBước 3: Đại diện nhóm trình bày kết quả.\nBước 4: GV nhận xét, chuẩn hóa kiến thức.',
-            colRight: '- Kết quả thảo luận / bài thực hành của HS.\n- Kết luận kiến thức trọng tâm đã được chuẩn hóa.'
-          }
-        ],
-        organization: '',
-        atmNote: opts.integrateATM ? '[Lồng ghép yêu cầu An toàn mạng trực tiếp vào thao tác thực hành]' : '',
-        digitalOrAiNote: opts.integrateDigital || opts.integrateAI ? '[Lồng ghép công cụ số / AI hỗ trợ]' : '',
-        diffHigh: opts.diffHigh ? '[Nhiệm vụ nâng cao / tối ưu cho HS Giỏi]' : '',
-        diffSupport: opts.diffSupport ? '[Khung hướng dẫn từng bước cho HS Yếu]' : ''
-      },
-      {
-        name: 'C. Hoạt động luyện tập / Thực hành 2',
-        objective: 'Củng cố kỹ năng vận dụng kiến thức vừa học vào bài tập cụ thể.',
-        content: 'HS thực hành giải quyết hệ thống bài tập trên lớp.',
-        product: 'Bài làm hoàn chỉnh của học sinh.',
-        organizationStyle: 'two_column_gv_hs',
-        organizationRows: [
-          {
-            colLeft: 'GV giao bài tập thực hành, quan sát và hỗ trợ các nhóm gặp khó khăn; nhận xét bài làm tiêu biểu.',
-            colRight: 'HS thực hiện bài tập cá nhân/nhóm trên máy tính, đối chiếu kết quả và tự sửa lỗi.'
-          }
-        ],
-        organization: '',
-        atmNote: opts.integrateATM ? '[Yêu cầu bảo mật / kiểm soát an toàn dữ liệu trong bài làm]' : '',
-        digitalOrAiNote: opts.integrateDigital || opts.integrateAI ? '[Kiểm thử / tự đánh giá qua công cụ số]' : '',
-        diffHigh: opts.diffHigh ? '[Bài tập mở rộng cho HS Giỏi]' : '',
-        diffSupport: opts.diffSupport ? '[Bài tập nền tảng có gợi ý cho HS Yếu]' : ''
-      },
-      {
-        name: 'D. Hoạt động tổng kết / Vận dụng',
-        objective: 'Hệ thống hóa kiến thức bài học và mở rộng vận dụng thực tế.',
-        content: 'GV tổng kết trọng tâm bài học và giao nhiệm vụ về nhà.',
-        product: 'Phần tự đánh giá và sản phẩm vận dụng của HS.',
+        name: '1. HOẠT ĐỘNG KHỞI ĐỘNG',
+        objective: `Gợi mở về Thông tin và dữ liệu${opts.integrateAI ? '; tiếp nhận thông tin từ video AI khởi động (6.1.NC1a)' : ''}.`,
+        content: 'HS xem tình huống khởi động và trả lời câu hỏi về khái niệm thông tin, dữ liệu.',
+        product: 'Câu trả lời của HS về sự khác nhau giữa thông tin và dữ liệu.',
         organizationStyle: 'four_steps',
+        tableHeaders: [],
         organizationRows: [],
-        organization: 'GV hệ thống hóa kiến thức trọng tâm, khen ngợi nhóm làm tốt và hướng dẫn HS chuẩn bị bài tiếp theo.',
-        atmNote: opts.integrateATM ? '[Vận dụng quy tắc ATM vào thực tiễn]' : '',
-        digitalOrAiNote: opts.integrateDigital || opts.integrateAI ? '[Nộp sản phẩm số / kiểm chứng AI]' : '',
-        diffHigh: opts.diffHigh ? '[Mở rộng dự án cho HS Giỏi]' : '',
-        diffSupport: opts.diffSupport ? '[Hướng dẫn hoàn thành mức cơ bản cho HS Yếu]' : ''
+        organization:
+          `Bước 1: GV chuyển giao nhiệm vụ: GV trình chiếu tình huống khởi động và yêu cầu HS nhắc lại khái niệm thông tin, dữ liệu.${
+            opts.diffSupport ? '\n[HS Yếu]: GV gợi ý ví dụ gần gũi (thời khóa biểu, nhiệt kế) để HS phân biệt.' : ''
+          }${opts.diffHigh ? '\n[HS Giỏi]: Đặt câu hỏi mở rộng về tính độc lập giữa thông tin và dữ liệu.' : ''}\n` +
+          `Bước 2: HS thực hiện nhiệm vụ học tập: HS quan sát, suy nghĩ câu trả lời.\n` +
+          `Bước 3: Báo cáo kết quả, thảo luận: GV gọi 1-2 HS trả lời, HS khác nhận xét.\n` +
+          `Bước 4: Đánh giá kết quả thực hiện: GV nhận xét và dẫn dắt vào bài mới.${
+            opts.integrateDigital ? '\n[1.1.NC1a: HS tiếp cận, khai thác thông tin từ nguồn học liệu số dưới sự hướng dẫn của GV.]' : ''
+          }`
+      },
+      {
+        name: '2. HÌNH THÀNH KIẾN THỨC MỚI — Hoạt động 1: Thông tin và dữ liệu (Bảng 2 cột)',
+        objective: 'Trình bày được quá trình xử lí thông tin và phân biệt dữ liệu, thông tin.',
+        content: 'HS đọc SGK, thảo luận nhóm xây dựng kiến thức và làm Thực hành 1, 2.',
+        product: 'Sơ đồ quá trình xử lí thông tin và kết quả Thực hành 1, 2.',
+        organizationStyle: 'two_column',
+        tableHeaders: ['HOẠT ĐỘNG CỦA GV VÀ HS', 'SẢN PHẨM DỰ KIẾN'],
+        organizationRows: [
+          {
+            col1:
+              `Bước 1: GV chuyển giao nhiệm vụ: GV chia nhóm 4 tìm hiểu quá trình xử lí thông tin của máy tính và làm Thực hành 1, 2.${
+                opts.diffHigh ? '\n[HS Giỏi]: Lấy thêm ví dụ thực tế về một dữ liệu mang nhiều thông tin khác nhau.' : ''
+              }${opts.diffSupport ? '\n[HS Yếu]: GV hướng dẫn đọc khung kiến thức trọng tâm để điền 3 bước xử lí.' : ''}\n` +
+              `Bước 2: HS thảo luận nhóm; GV quan sát, hỗ trợ.\nBước 3: Đại diện nhóm trình bày.\nBước 4: GV nhận xét, chuẩn hóa kiến thức.`,
+            col2:
+              '1. Thông tin và dữ liệu\n- Quá trình xử lí thông tin gồm 3 bước: Tiếp nhận dữ liệu → Xử lí dữ liệu → Đưa ra kết quả.\n- Dữ liệu là thông tin đã được đưa vào máy tính; thông tin là ý nghĩa của dữ liệu.',
+            col3: ''
+          }
+        ],
+        organization: ''
+      },
+      {
+        name: '2. HÌNH THÀNH KIẾN THỨC MỚI — Hoạt động 2: Đơn vị lưu trữ dữ liệu (Bảng 3 cột có NLS)',
+        objective: `Trình bày được đơn vị lưu trữ dữ liệu, quy đổi đơn vị${opts.integrateDigital ? ' và khai thác học liệu số (5.2.NC1b)' : ''}.`,
+        content: 'HS tìm hiểu đơn vị bit, byte, KB, MB, GB, TB và thực hành quy đổi.',
+        product: 'Kết quả quy đổi đơn vị Thực hành 1, 2 (SGK).',
+        organizationStyle: 'three_column',
+        tableHeaders: ['HOẠT ĐỘNG CỦA GV - HS', 'DỰ KIẾN SẢN PHẨM', 'NLS'],
+        organizationRows: [
+          {
+            col1:
+              `Bước 1: GV cho HS nhắc lại bit, byte, xem video minh họa và làm Thực hành 1, 2 theo nhóm đôi.${
+                opts.diffHigh ? '\n[HS Giỏi]: Ước lượng dung lượng lưu trữ một bộ sưu tập ảnh/video thực tế.' : ''
+              }${opts.diffSupport ? '\n[HS Yếu]: Cung cấp sơ đồ nhân/chia 1024 giữa các đơn vị liền kề.' : ''}\n` +
+              `Bước 2-4: HS thực hiện, báo cáo và GV chuẩn hóa kiến thức.`,
+            col2:
+              '2. Đơn vị lưu trữ dữ liệu\n- 1 Byte = 8 bit.\n- Các đơn vị hơn kém nhau 1024 lần (KB, MB, GB, TB).\n- Thực hành 2: 3 MB = 3072 KB; 2048 B = 2 KB.',
+            col3: opts.integrateDigital
+              ? '- 5.2.NC1b: Sử dụng công cụ số tìm hiểu video và máy tính cầm tay trong tính toán.\n- 1.1.NC1a: Khai thác thông tin từ tư liệu số.'
+              : '—'
+          }
+        ],
+        organization: ''
+      },
+      {
+        name: '3. HOẠT ĐỘNG LUYỆN TẬP & VẬN DỤNG',
+        objective: 'Củng cố toàn bài và vận dụng kiến thức giải quyết bài tập thực tiễn.',
+        content: 'HS trả lời trắc nghiệm củng cố và thực hiện bài tập Luyện tập, Vận dụng (giữ nguyên câu hỏi gốc).',
+        product: 'Đáp án câu hỏi trắc nghiệm và bài giải của HS.',
+        organizationStyle: 'four_steps',
+        tableHeaders: [],
+        organizationRows: [],
+        organization:
+          'Bước 1: GV tổ chức HS hoàn thành bài tập Luyện tập và Vận dụng.\nBước 2: HS làm bài cá nhân/nhóm; GV quan sát hỗ trợ.\nBước 3: Đại diện HS trình bày kết quả.\nBước 4: GV chữa bài, chốt đáp án và tuyên dương.'
       }
     ],
-    differentiationSummary: {
-      highAchievers: opts.diffHigh ? '[Tổng hợp nhiệm vụ nâng cao dành cho HS Giỏi / Khá]' : '',
-      supportNeeded: opts.diffSupport ? '[Tổng hợp biện pháp hỗ trợ dành cho HS Yếu]' : ''
-    },
-    extraSections: '',
-    homework: '- Ôn tập kiến thức trọng tâm và chuẩn bị bài tiếp theo.'
+    homework: '- Ghi nhớ kiến thức trong bài.\n- Hoàn thành các bài tập trong SBT và chuẩn bị bài mới.',
+    extraSections: ''
   };
 }
 
-function renderOrgTableHtml(act, primaryHex, softHex) {
+function renderOrgSectionHtml(act, primaryHex, softHex, extractedImages) {
   const rows = Array.isArray(act.organizationRows) ? act.organizationRows : [];
   if (!rows.length || act.organizationStyle === 'four_steps') {
     return act.organization
-      ? `<div style="padding-left:14px;">${renderLinesHtml(act.organization, primaryHex, softHex)}</div>`
+      ? `<div style="padding-left:14px;">${renderLinesHtml(act.organization, primaryHex, softHex, extractedImages)}</div>`
       : '';
   }
-  const leftHead =
-    act.organizationStyle === 'two_column_gvhs_product' ? 'HOẠT ĐỘNG CỦA GV VÀ HS' : 'HOẠT ĐỘNG CỦA GIÁO VIÊN';
-  const rightHead =
-    act.organizationStyle === 'two_column_gvhs_product' ? 'SẢN PHẨM DỰ KIẾN' : 'HOẠT ĐỘNG CỦA HỌC SINH';
+
+  const isThree = act.organizationStyle === 'three_column';
+  const defaultHeaders = isThree
+    ? ['HOẠT ĐỘNG CỦA GV - HS', 'DỰ KIẾN SẢN PHẨM', 'NLS']
+    : ['HOẠT ĐỘNG CỦA GV VÀ HS', 'SẢN PHẨM DỰ KIẾN'];
+  const headers = Array.isArray(act.tableHeaders) && act.tableHeaders.length >= (isThree ? 3 : 2)
+    ? act.tableHeaders
+    : defaultHeaders;
+
+  const colWidths = isThree ? ['44%', '36%', '20%'] : ['52%', '48%'];
 
   return `
     <table style="width:100%;border-collapse:collapse;margin:6px 0 8px;font-size:13.5px;">
       <thead>
         <tr>
-          <th style="width:52%;border:1px solid #94A3B8;padding:6px 10px;background:${softHex};color:${primaryHex};text-align:left;">${leftHead}</th>
-          <th style="width:48%;border:1px solid #94A3B8;padding:6px 10px;background:${softHex};color:${primaryHex};text-align:left;">${rightHead}</th>
+          <th style="width:${colWidths[0]};border:1px solid #94A3B8;padding:6px 10px;background:${softHex};color:${primaryHex};text-align:left;">${escapeHtml(headers[0])}</th>
+          <th style="width:${colWidths[1]};border:1px solid #94A3B8;padding:6px 10px;background:${softHex};color:${primaryHex};text-align:left;">${escapeHtml(headers[1])}</th>
+          ${
+            isThree
+              ? `<th style="width:${colWidths[2]};border:1px solid #94A3B8;padding:6px 10px;background:${softHex};color:${primaryHex};text-align:left;">${escapeHtml(headers[2])}</th>`
+              : ''
+          }
         </tr>
       </thead>
       <tbody>
@@ -220,8 +274,13 @@ function renderOrgTableHtml(act, primaryHex, softHex) {
           .map(
             (r) => `
           <tr>
-            <td style="border:1px solid #CBD5E1;padding:6px 10px;vertical-align:top;">${renderLinesHtml(r.colLeft, primaryHex, softHex)}</td>
-            <td style="border:1px solid #CBD5E1;padding:6px 10px;vertical-align:top;">${renderLinesHtml(r.colRight, primaryHex, softHex)}</td>
+            <td style="border:1px solid #CBD5E1;padding:6px 10px;vertical-align:top;">${renderLinesHtml(r.col1 ?? r.colLeft ?? '', primaryHex, softHex, extractedImages)}</td>
+            <td style="border:1px solid #CBD5E1;padding:6px 10px;vertical-align:top;">${renderLinesHtml(r.col2 ?? r.colRight ?? '', primaryHex, softHex, extractedImages)}</td>
+            ${
+              isThree
+                ? `<td style="border:1px solid #CBD5E1;padding:6px 10px;vertical-align:top;">${renderLinesHtml(r.col3 ?? '', primaryHex, softHex, extractedImages)}</td>`
+                : ''
+            }
           </tr>`
           )
           .join('')}
@@ -237,39 +296,61 @@ export function buildLessonPlanPreviewHtml(plan, palette) {
   const softHex = `#${palette.softBg}`;
   const calloutHex = `#${palette.calloutBg}`;
   const signDateText = formatVietnameseSignDate(plan.signDate);
+  const fullDateLine = plan.location ? `${plan.location}, ${signDateText}` : signDateText;
   const opts = plan.options || {};
   const acts = Array.isArray(plan.activities) ? plan.activities : [];
+  const imgs = plan.extractedImages || {};
+
+  const headerHtml =
+    plan.headerStyle === 'quoc-hieu'
+      ? `
+        <table class="khbd-header-table">
+          <tr>
+            <td>
+              <div style="font-weight:700;text-transform:uppercase;">${escapeHtml(plan.schoolName || 'TRƯỜNG THPT')}</div>
+              <div style="font-weight:700;">${escapeHtml(plan.departmentName || 'TỔ CHUYÊN MÔN')}</div>
+            </td>
+            <td>
+              <div style="font-weight:700;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+              <div style="font-weight:700;text-decoration:underline;">Độc lập - Tự do - Hạnh phúc</div>
+            </td>
+          </tr>
+        </table>
+        <div class="khbd-doc-title" style="color:${pHex};">KẾ HOẠCH BÀI DẠY</div>
+        ${plan.topicTitle ? `<div style="text-align:center;font-weight:700;margin-top:2px;">${escapeHtml(plan.topicTitle)}</div>` : ''}
+        <div style="text-align:center;font-weight:700;font-size:16px;color:${sHex};margin:4px 0;">${escapeHtml(plan.lessonTitle || 'Chưa đặt tên bài')}</div>
+        <div class="khbd-doc-sub">
+          <strong>Môn:</strong> ${escapeHtml(plan.subjectName || 'Tin học')} (${escapeHtml(plan.gradeLevel || '')}) ;
+          <strong>Lớp:</strong> ${escapeHtml(plan.classNames || '—')} ;
+          <strong>Thời gian thực hiện:</strong> ${escapeHtml(plan.duration || '2 tiết')}
+        </div>
+      `
+      : `
+        <div style="margin-bottom:10px;line-height:1.45;">
+          <div style="font-weight:700;text-transform:uppercase;">${escapeHtml(plan.schoolName || 'TRƯỜNG THPT ĐẦM DƠI')}</div>
+          <div style="font-weight:700;">${escapeHtml(plan.departmentName || 'TỔ: TIN HỌC – NGOẠI NGỮ')}</div>
+          <div><strong>Giáo viên:</strong> ${escapeHtml(plan.teacherName || '—')}</div>
+        </div>
+        ${plan.topicTitle ? `<div style="text-align:center;font-weight:700;font-size:15px;color:${pHex};text-transform:uppercase;">${escapeHtml(plan.topicTitle)}</div>` : ''}
+        <div class="khbd-doc-title" style="color:${pHex};margin-top:4px;">${escapeHtml(plan.lessonTitle || 'KẾ HOẠCH BÀI DẠY')}</div>
+        <div class="khbd-doc-sub">
+          Môn: ${escapeHtml(plan.subjectName || 'Tin học')} ${escapeHtml((plan.gradeLevel || '').replace(/^Khối\s*/i, ''))} ; Lớp: ${escapeHtml(plan.classNames || '—')}.<br/>
+          Thời gian thực hiện: ${escapeHtml(plan.duration || '2 tiết')}.
+        </div>
+      `;
 
   const activitiesHtml = acts
     .map(
       (act, idx) => `
       <div style="margin-top:12px;">
         <div class="khbd-act-h" style="color:${sHex};">${escapeHtml(act.name || `Hoạt động ${idx + 1}`)}</div>
-        ${act.objective ? `<p style="margin:4px 0;"><strong>a) Mục tiêu:</strong> ${escapeHtml(act.objective)}</p>` : ''}
-        ${act.content ? `<p style="margin:4px 0;"><strong>b) Nội dung:</strong></p><div style="padding-left:14px;">${renderLinesHtml(act.content, pHex, softHex)}</div>` : ''}
-        ${act.product ? `<p style="margin:4px 0;"><strong>c) Sản phẩm:</strong> ${escapeHtml(act.product)}</p>` : ''}
+        ${act.objective ? `<p style="margin:4px 0;"><strong>a) Mục tiêu:</strong> ${formatInlineTokensHtml(act.objective, imgs)}</p>` : ''}
+        ${act.content ? `<p style="margin:4px 0;"><strong>b) Nội dung:</strong></p><div style="padding-left:14px;">${renderLinesHtml(act.content, pHex, softHex, imgs)}</div>` : ''}
+        ${act.product ? `<p style="margin:4px 0;"><strong>c) Sản phẩm:</strong> ${formatInlineTokensHtml(act.product, imgs)}</p>` : ''}
         ${
           (act.organizationRows && act.organizationRows.length && act.organizationStyle !== 'four_steps') ||
           act.organization
-            ? `<p style="margin:4px 0;"><strong>d) Tổ chức thực hiện:</strong></p>${renderOrgTableHtml(act, pHex, softHex)}`
-            : ''
-        }
-        ${
-          opts.integrateATM && act.atmNote
-            ? `<div class="khbd-callout" style="border-color:${pHex};background:${softHex};"><strong>🛡️ Lồng ghép Năng lực ATM:</strong> ${escapeHtml(act.atmNote)}</div>`
-            : ''
-        }
-        ${
-          (opts.integrateDigital || opts.integrateAI) && act.digitalOrAiNote
-            ? `<div class="khbd-callout" style="border-color:${aHex};background:${calloutHex};"><strong>💡 Lồng ghép Năng lực số / AI:</strong> ${escapeHtml(act.digitalOrAiNote)}</div>`
-            : ''
-        }
-        ${
-          (opts.diffHigh && act.diffHigh) || (opts.diffSupport && act.diffSupport)
-            ? `<div class="khbd-diff-grid">
-                ${opts.diffHigh && act.diffHigh ? `<div class="khbd-diff-box"><strong>🌟 Phân hóa HS Giỏi/Khá:</strong><br/>${escapeHtml(act.diffHigh)}</div>` : ''}
-                ${opts.diffSupport && act.diffSupport ? `<div class="khbd-diff-box"><strong>🤝 Hỗ trợ HS Yếu:</strong><br/>${escapeHtml(act.diffSupport)}</div>` : ''}
-              </div>`
+            ? `<p style="margin:4px 0;"><strong>d) Tổ chức thực hiện:</strong></p>${renderOrgSectionHtml(act, pHex, softHex, imgs)}`
             : ''
         }
       </div>`
@@ -278,92 +359,70 @@ export function buildLessonPlanPreviewHtml(plan, palette) {
 
   return `
     <div class="khbd-preview-sheet" style="--lp-primary:${pHex};--lp-secondary:${sHex};--lp-accent:${aHex};--lp-soft:${softHex};--lp-callout-bg:${calloutHex};">
-      <table class="khbd-header-table">
-        <tr>
-          <td>
-            <div style="font-weight:700;text-transform:uppercase;">${escapeHtml(plan.schoolName || 'TRƯỜNG THPT')}</div>
-            <div style="font-weight:700;">${escapeHtml(plan.departmentName || 'TỔ CHUYÊN MÔN')}</div>
-          </td>
-          <td>
-            <div style="font-weight:700;">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
-            <div style="font-weight:700;text-decoration:underline;">Độc lập - Tự do - Hạnh phúc</div>
-          </td>
-        </tr>
-      </table>
-
-      <div class="khbd-doc-title" style="color:${pHex};">KẾ HOẠCH BÀI DẠY</div>
-      <div class="khbd-doc-sub">
-        <strong>Bài dạy:</strong> ${escapeHtml(plan.lessonTitle || 'Chưa đặt tên bài')} &nbsp;|&nbsp;
-        <strong>Môn:</strong> ${escapeHtml(plan.subjectName || 'Tin học')} &nbsp;|&nbsp;
-        <strong>Khối/Lớp:</strong> ${escapeHtml(plan.gradeLevel || '')}${plan.classNames ? ` (${escapeHtml(plan.classNames)})` : ''} &nbsp;|&nbsp;
-        <strong>Thời lượng:</strong> ${escapeHtml(plan.duration || '1 tiết')}
-      </div>
+      ${headerHtml}
 
       <div class="khbd-sec-h">I. MỤC TIÊU</div>
-      <p style="margin:4px 0;"><strong>1. Về kiến thức:</strong></p>
-      <div style="padding-left:14px;">${renderLinesHtml(plan.objectives?.knowledge, pHex, softHex)}</div>
+      <p style="margin:4px 0;"><strong>1. Kiến thức</strong></p>
+      <div style="padding-left:14px;">${renderLinesHtml(plan.objectives?.knowledge, pHex, softHex, imgs)}</div>
 
-      <p style="margin:6px 0 4px;"><strong>2. Về năng lực:</strong></p>
+      <p style="margin:6px 0 4px;"><strong>2. Năng lực</strong></p>
       <div style="padding-left:14px;">
-        ${renderLinesHtml(plan.objectives?.competencies, pHex, softHex)}
+        ${renderLinesHtml(plan.objectives?.competencies, pHex, softHex, imgs)}
         ${
           opts.integrateATM && plan.objectives?.atmCompetency
-            ? `<div class="khbd-callout" style="border-color:${pHex};background:${softHex};"><strong>🛡️ Năng lực An toàn mạng (ATM):</strong> ${escapeHtml(plan.objectives.atmCompetency)}</div>`
+            ? `<div class="khbd-callout" style="border-color:${pHex};background:${softHex};"><strong>Năng lực An toàn mạng (ATM):</strong>${renderLinesHtml(plan.objectives.atmCompetency, pHex, softHex, imgs)}</div>`
             : ''
         }
         ${
           opts.integrateDigital && plan.objectives?.digitalCompetency
-            ? `<div class="khbd-callout" style="border-color:${aHex};background:${calloutHex};"><strong>💻 Năng lực số (NLS):</strong> ${escapeHtml(plan.objectives.digitalCompetency)}</div>`
+            ? `<div class="khbd-callout" style="border-color:${aHex};background:${calloutHex};"><strong>Năng lực số (NLS):</strong>${renderLinesHtml(plan.objectives.digitalCompetency, pHex, softHex, imgs)}</div>`
             : ''
         }
         ${
           opts.integrateAI && plan.objectives?.aiCompetency
-            ? `<div class="khbd-callout" style="border-color:${aHex};background:${calloutHex};"><strong>🤖 Năng lực AI:</strong> ${escapeHtml(plan.objectives.aiCompetency)}</div>`
+            ? `<div class="khbd-callout" style="border-color:${aHex};background:${calloutHex};"><strong>Năng lực AI:</strong>${renderLinesHtml(plan.objectives.aiCompetency, pHex, softHex, imgs)}</div>`
             : ''
         }
       </div>
 
-      <p style="margin:6px 0 4px;"><strong>3. Về phẩm chất:</strong></p>
-      <div style="padding-left:14px;">${renderLinesHtml(plan.objectives?.qualities, pHex, softHex)}</div>
+      <p style="margin:6px 0 4px;"><strong>3. Phẩm chất</strong></p>
+      <div style="padding-left:14px;">${renderLinesHtml(plan.objectives?.qualities, pHex, softHex, imgs)}</div>
 
       <div class="khbd-sec-h">II. THIẾT BỊ DẠY HỌC VÀ HỌC LIỆU</div>
-      <div style="padding-left:14px;">${renderLinesHtml(plan.materials, pHex, softHex)}</div>
+      <div style="padding-left:14px;">${renderLinesHtml(plan.materials, pHex, softHex, imgs)}</div>
 
       <div class="khbd-sec-h">III. TIẾN TRÌNH DẠY HỌC</div>
       ${activitiesHtml}
 
       ${
-        plan.differentiationSummary &&
-        ((opts.diffHigh && plan.differentiationSummary.highAchievers) ||
-          (opts.diffSupport && plan.differentiationSummary.supportNeeded))
-          ? `<div class="khbd-sec-h">IV. PHÂN HÓA THEO ĐỐI TƯỢNG HỌC SINH</div>
-             <div class="khbd-diff-grid">
-               ${opts.diffHigh && plan.differentiationSummary.highAchievers ? `<div class="khbd-diff-box"><strong>🌟 Học sinh Giỏi / Khá:</strong><br/>${renderLinesHtml(plan.differentiationSummary.highAchievers, pHex, softHex)}</div>` : ''}
-               ${opts.diffSupport && plan.differentiationSummary.supportNeeded ? `<div class="khbd-diff-box"><strong>🤝 Học sinh Yếu / Cần hỗ trợ:</strong><br/>${renderLinesHtml(plan.differentiationSummary.supportNeeded, pHex, softHex)}</div>` : ''}
-             </div>`
-          : ''
-      }
-
-      ${
         plan.homework
-          ? `<div class="khbd-sec-h">DẶN DÒ &amp; HƯỚNG DẪN VỀ NHÀ</div><div style="padding-left:14px;">${renderLinesHtml(plan.homework, pHex, softHex)}</div>`
+          ? `<div class="khbd-sec-h">* HƯỚNG DẪN VỀ NHÀ</div><div style="padding-left:14px;">${renderLinesHtml(plan.homework, pHex, softHex, imgs)}</div>`
           : ''
       }
 
       ${
         plan.extraSections
-          ? `<div class="khbd-sec-h">PHỤ LỤC / KIỂM TRA ĐÁNH GIÁ KÈM THEO (GIỮ NGUYÊN TỪ GIÁO ÁN GỐC)</div><div style="padding-left:14px;">${renderLinesHtml(plan.extraSections, pHex, softHex)}</div>`
+          ? `<div class="khbd-sec-h">PHỤ LỤC / KIỂM TRA ĐÁNH GIÁ KÈM THEO</div><div style="padding-left:14px;">${renderLinesHtml(plan.extraSections, pHex, softHex, imgs)}</div>`
           : ''
       }
 
       <table class="khbd-sign-table">
         <tr>
           <td>
-            ${plan.approverName ? `<strong>DUYỆT CỦA TỔ CHUYÊN MÔN</strong><br/><br/><br/><br/><strong>${escapeHtml(plan.approverName)}</strong>` : ''}
+            ${
+              plan.approverName
+                ? `<strong>${escapeHtml(plan.approverTitle || 'Tổ phó ký duyệt')}</strong><br/><br/><br/><br/><strong>${escapeHtml(plan.approverName)}</strong>`
+                : ''
+            }
           </td>
           <td>
-            <em>${escapeHtml(signDateText)}</em><br/>
-            <strong>GIÁO VIÊN SOẠN</strong><br/><br/><br/><br/>
+            <em>${escapeHtml(fullDateLine)}</em><br/>
+            <strong>Giáo viên</strong><br/>
+            ${
+              plan.signatureDataUrl
+                ? `<img src="${plan.signatureDataUrl}" alt="Chữ ký giáo viên" style="max-height:72px;max-width:180px;display:block;margin:6px auto;" />`
+                : '<br/><br/><br/>'
+            }
             <strong>${escapeHtml(plan.teacherName || 'Giáo viên')}</strong>
           </td>
         </tr>
@@ -393,6 +452,7 @@ export async function exportLessonPlanToDocx(plan, palette) {
       Packer,
       Paragraph,
       TextRun,
+      ImageRun,
       Table,
       TableRow,
       TableCell,
@@ -404,6 +464,7 @@ export async function exportLessonPlanToDocx(plan, palette) {
 
     const FONT = 'Times New Roman';
     const opts = plan.options || {};
+    const imgs = plan.extractedImages || {};
     const noBorder = {
       top: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
       bottom: { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' },
@@ -440,10 +501,39 @@ export async function exportLessonPlanToDocx(plan, palette) {
         ]
       });
 
-    const pListLine = (line, indent = 240) => {
-      const clean = String(line || '').trim();
-      const m = clean.match(/^[-*•+]\s+(.+)$/);
-      return pText(m ? `• ${m[1]}` : clean, { indent, after: 40 });
+    const buildLineParagraphsWithImages = (rawLine, indent = 240, maxImgW = 340) => {
+      const clean = String(rawLine || '').trim();
+      if (!clean) return [];
+      const bullet = clean.match(/^[-*•+]\s+(.+)$/);
+      const bodyStr = bullet ? `• ${bullet[1]}` : clean;
+
+      const tokenRegex = /\[\[(IMG_\d+)\]\]/g;
+      if (!tokenRegex.test(bodyStr)) {
+        return [pText(bodyStr, { indent, after: 40 })];
+      }
+
+      const out = [];
+      const segments = bodyStr.split(/(\[\[IMG_\d+\]\])/g);
+      for (const seg of segments) {
+        const m = seg.match(/^\[\[(IMG_\d+)\]\]$/);
+        if (m) {
+          const imgObj = imgs[m[1]];
+          const bytes = imgObj?.dataUrl ? dataUrlToUint8Array(imgObj.dataUrl) : null;
+          if (bytes) {
+            const dims = fitImageDims(imgObj.width, imgObj.height, maxImgW, 200);
+            out.push(
+              new Paragraph({
+                alignment: AlignmentType.CENTER,
+                spacing: { before: 40, after: 60 },
+                children: [new ImageRun({ data: bytes, transformation: dims })]
+              })
+            );
+          }
+        } else if (seg.trim()) {
+          out.push(pText(seg.trim(), { indent, after: 40 }));
+        }
+      }
+      return out;
     };
 
     const pLabeled = (label, value, indent = 0) =>
@@ -474,15 +564,21 @@ export async function exportLessonPlanToDocx(plan, palette) {
               new TableCell({
                 borders: boxBorder,
                 shading: { type: ShadingType.CLEAR, fill: palette.calloutBg },
-                margins: { top: 100, bottom: 100, left: 140, right: 140 },
-                children: [pLabeled(label, text)]
+                margins: { top: 90, bottom: 90, left: 140, right: 140 },
+                children: [
+                  pText(label, { bold: true, after: 40 }),
+                  ...String(text || '')
+                    .split('\n')
+                    .filter(Boolean)
+                    .flatMap((l) => buildLineParagraphsWithImages(l, 120, 320))
+                ]
               })
             ]
           })
         ]
       });
 
-    const appendRichTextToDocx = (targetArr, text, baseIndent = 180) => {
+    const appendRichTextToDocx = (targetArr, text, baseIndent = 180, maxImgW = 360) => {
       const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
       let i = 0;
       while (i < lines.length) {
@@ -511,78 +607,103 @@ export async function exportLessonPlanToDocx(plan, palette) {
                       )
                     })
                 )
-              })
+              }),
+              pText('', { after: 40 })
             );
-            targetArr.push(pText('', { after: 40 }));
           }
           i = nextIdx;
           continue;
         }
-        targetArr.push(pListLine(line, baseIndent));
+        buildLineParagraphsWithImages(line, baseIndent, maxImgW).forEach((p) => targetArr.push(p));
         i++;
       }
     };
 
     const children = [];
 
-    children.push(
-      new Table({
-        width: { size: 100, type: WidthType.PERCENTAGE },
-        rows: [
-          new TableRow({
-            children: [
-              new TableCell({
-                borders: noBorder,
-                width: { size: 50, type: WidthType.PERCENTAGE },
-                children: [
-                  pText((plan.schoolName || 'TRƯỜNG THPT').toUpperCase(), { align: AlignmentType.CENTER, bold: true, size: 24, after: 20 }),
-                  pText((plan.departmentName || 'TỔ CHUYÊN MÔN').toUpperCase(), { align: AlignmentType.CENTER, bold: true, size: 24, after: 20 })
-                ]
-              }),
-              new TableCell({
-                borders: noBorder,
-                width: { size: 50, type: WidthType.PERCENTAGE },
-                children: [
-                  pText('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { align: AlignmentType.CENTER, bold: true, size: 24, after: 20 }),
-                  pText('Độc lập - Tự do - Hạnh phúc', { align: AlignmentType.CENTER, bold: true, size: 24, after: 20 })
-                ]
-              })
-            ]
-          })
-        ]
-      })
-    );
+    // Header
+    if (plan.headerStyle === 'quoc-hieu') {
+      children.push(
+        new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({
+                  borders: noBorder,
+                  width: { size: 50, type: WidthType.PERCENTAGE },
+                  children: [
+                    pText((plan.schoolName || 'TRƯỜNG THPT').toUpperCase(), { align: AlignmentType.CENTER, bold: true, size: 24, after: 20 }),
+                    pText((plan.departmentName || 'TỔ CHUYÊN MÔN').toUpperCase(), { align: AlignmentType.CENTER, bold: true, size: 24, after: 20 })
+                  ]
+                }),
+                new TableCell({
+                  borders: noBorder,
+                  width: { size: 50, type: WidthType.PERCENTAGE },
+                  children: [
+                    pText('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { align: AlignmentType.CENTER, bold: true, size: 24, after: 20 }),
+                    pText('Độc lập - Tự do - Hạnh phúc', { align: AlignmentType.CENTER, bold: true, size: 24, after: 20 })
+                  ]
+                })
+              ]
+            })
+          ]
+        }),
+        pText('KẾ HOẠCH BÀI DẠY', { align: AlignmentType.CENTER, bold: true, size: 34, color: palette.primary, before: 160, after: 40 })
+      );
+      if (plan.topicTitle) children.push(pText(plan.topicTitle, { align: AlignmentType.CENTER, bold: true, size: 26, after: 30 }));
+      children.push(
+        pText(plan.lessonTitle || '', { align: AlignmentType.CENTER, bold: true, size: 28, color: palette.secondary, after: 40 }),
+        pText(
+          `Môn: ${plan.subjectName || 'Tin học'} (${plan.gradeLevel || ''}) ; Lớp: ${plan.classNames || ''} ; Thời gian thực hiện: ${plan.duration || ''}`,
+          { align: AlignmentType.CENTER, italics: true, size: 24, after: 140 }
+        )
+      );
+    } else {
+      children.push(
+        pText((plan.schoolName || 'TRƯỜNG THPT ĐẦM DƠI').toUpperCase(), { bold: true, size: 26, after: 20 }),
+        pText(plan.departmentName || 'TỔ: TIN HỌC – NGOẠI NGỮ', { bold: true, size: 26, after: 20 }),
+        pText(`Giáo viên: ${plan.teacherName || ''}`, { size: 26, after: 120 })
+      );
+      if (plan.topicTitle) {
+        children.push(pText(plan.topicTitle.toUpperCase(), { align: AlignmentType.CENTER, bold: true, size: 28, color: palette.primary, after: 40 }));
+      }
+      children.push(
+        pText((plan.lessonTitle || '').toUpperCase(), { align: AlignmentType.CENTER, bold: true, size: 30, color: palette.primary, after: 40 }),
+        pText(`Môn: ${plan.subjectName || 'Tin học'} ${(plan.gradeLevel || '').replace(/^Khối\s*/i, '')} ; Lớp: ${plan.classNames || ''}.`, {
+          align: AlignmentType.CENTER,
+          size: 26,
+          after: 20
+        }),
+        pText(`Thời gian thực hiện: ${plan.duration || ''}.`, { align: AlignmentType.CENTER, italics: true, size: 26, after: 140 })
+      );
+    }
 
-    children.push(
-      pText('KẾ HOẠCH BÀI DẠY', { align: AlignmentType.CENTER, bold: true, size: 34, color: palette.primary, before: 180, after: 60 }),
-      pText(
-        `Bài dạy: ${plan.lessonTitle || ''}  |  Môn: ${plan.subjectName || 'Tin học'}  |  ${plan.gradeLevel || ''} (${plan.classNames || ''})  |  Thời lượng: ${plan.duration || ''}`,
-        { align: AlignmentType.CENTER, italics: true, size: 24, after: 160 }
-      )
-    );
-
+    // I. MỤC TIÊU
     children.push(sectionHeading('I. MỤC TIÊU'));
-    children.push(pText('1. Về kiến thức:', { bold: true, after: 40 }));
+    children.push(pText('1. Kiến thức', { bold: true, after: 40 }));
     appendRichTextToDocx(children, plan.objectives?.knowledge, 240);
 
-    children.push(pText('2. Về năng lực:', { bold: true, before: 80, after: 40 }));
+    children.push(pText('2. Năng lực', { bold: true, before: 80, after: 40 }));
     appendRichTextToDocx(children, plan.objectives?.competencies, 240);
     if (opts.integrateATM && plan.objectives?.atmCompetency) {
-      children.push(calloutBox('🛡️ Năng lực An toàn mạng (ATM): ', plan.objectives.atmCompetency), pText('', { after: 40 }));
+      children.push(calloutBox('Năng lực An toàn mạng (ATM):', plan.objectives.atmCompetency), pText('', { after: 40 }));
     }
     if (opts.integrateDigital && plan.objectives?.digitalCompetency) {
-      children.push(calloutBox('💻 Năng lực số (NLS): ', plan.objectives.digitalCompetency), pText('', { after: 40 }));
+      children.push(calloutBox('Năng lực số (NLS):', plan.objectives.digitalCompetency), pText('', { after: 40 }));
     }
     if (opts.integrateAI && plan.objectives?.aiCompetency) {
-      children.push(calloutBox('🤖 Năng lực AI: ', plan.objectives.aiCompetency), pText('', { after: 40 }));
+      children.push(calloutBox('Năng lực AI:', plan.objectives.aiCompetency), pText('', { after: 40 }));
     }
 
-    children.push(pText('3. Về phẩm chất:', { bold: true, before: 80, after: 40 }));
+    children.push(pText('3. Phẩm chất', { bold: true, before: 80, after: 40 }));
     appendRichTextToDocx(children, plan.objectives?.qualities, 240);
 
+    // II. THIẾT BỊ
     children.push(sectionHeading('II. THIẾT BỊ DẠY HỌC VÀ HỌC LIỆU'));
     appendRichTextToDocx(children, plan.materials, 240);
 
+    // III. TIẾN TRÌNH DẠY HỌC
     children.push(sectionHeading('III. TIẾN TRÌNH DẠY HỌC'));
     (plan.activities || []).forEach((act, idx) => {
       children.push(pText(act.name || `Hoạt động ${idx + 1}`, { bold: true, color: palette.secondary, size: 27, before: 140, after: 60 }));
@@ -596,90 +717,62 @@ export async function exportLessonPlanToDocx(plan, palette) {
       const orgRows = Array.isArray(act.organizationRows) ? act.organizationRows : [];
       if (orgRows.length && act.organizationStyle !== 'four_steps') {
         children.push(pText('d) Tổ chức thực hiện:', { bold: true, after: 40 }));
-        const leftHead =
-          act.organizationStyle === 'two_column_gvhs_product' ? 'HOẠT ĐỘNG CỦA GV VÀ HS' : 'HOẠT ĐỘNG CỦA GIÁO VIÊN';
-        const rightHead =
-          act.organizationStyle === 'two_column_gvhs_product' ? 'SẢN PHẨM DỰ KIẾN' : 'HOẠT ĐỘNG CỦA HỌC SINH';
+        const isThree = act.organizationStyle === 'three_column';
+        const defHeads = isThree
+          ? ['HOẠT ĐỘNG CỦA GV - HS', 'DỰ KIẾN SẢN PHẨM', 'NLS']
+          : ['HOẠT ĐỘNG CỦA GV VÀ HS', 'SẢN PHẨM DỰ KIẾN'];
+        const heads = Array.isArray(act.tableHeaders) && act.tableHeaders.length >= (isThree ? 3 : 2) ? act.tableHeaders : defHeads;
+        const widths = isThree ? [44, 36, 20] : [52, 48];
+
+        const makeCell = (text, widthPct, isHeader = false) => {
+          const cellChildren = isHeader
+            ? [pText(text, { bold: true, color: palette.primary, size: 24, after: 20 })]
+            : [];
+          if (!isHeader) {
+            const lines = String(text || '').split('\n').filter(Boolean);
+            if (!lines.length) cellChildren.push(pText(' ', { after: 20 }));
+            else lines.forEach((l) => buildLineParagraphsWithImages(l, 0, isThree ? 180 : 220).forEach((p) => cellChildren.push(p)));
+          }
+          return new TableCell({
+            borders: cellBorder,
+            width: { size: widthPct, type: WidthType.PERCENTAGE },
+            shading: isHeader ? { type: ShadingType.CLEAR, fill: palette.softBg } : undefined,
+            margins: { top: 70, bottom: 70, left: 90, right: 90 },
+            children: cellChildren
+          });
+        };
+
+        const headerRow = new TableRow({
+          children: isThree
+            ? [makeCell(heads[0], widths[0], true), makeCell(heads[1], widths[1], true), makeCell(heads[2], widths[2], true)]
+            : [makeCell(heads[0], widths[0], true), makeCell(heads[1], widths[1], true)]
+        });
+
+        const dataRows = orgRows.map(
+          (r) =>
+            new TableRow({
+              children: isThree
+                ? [
+                    makeCell(r.col1 ?? r.colLeft ?? '', widths[0]),
+                    makeCell(r.col2 ?? r.colRight ?? '', widths[1]),
+                    makeCell(r.col3 ?? '', widths[2])
+                  ]
+                : [makeCell(r.col1 ?? r.colLeft ?? '', widths[0]), makeCell(r.col2 ?? r.colRight ?? '', widths[1])]
+            })
+        );
+
         children.push(
-          new Table({
-            width: { size: 100, type: WidthType.PERCENTAGE },
-            rows: [
-              new TableRow({
-                children: [
-                  new TableCell({
-                    borders: cellBorder,
-                    width: { size: 52, type: WidthType.PERCENTAGE },
-                    shading: { type: ShadingType.CLEAR, fill: palette.softBg },
-                    margins: { top: 80, bottom: 80, left: 100, right: 100 },
-                    children: [pText(leftHead, { bold: true, color: palette.primary, size: 24, after: 20 })]
-                  }),
-                  new TableCell({
-                    borders: cellBorder,
-                    width: { size: 48, type: WidthType.PERCENTAGE },
-                    shading: { type: ShadingType.CLEAR, fill: palette.softBg },
-                    margins: { top: 80, bottom: 80, left: 100, right: 100 },
-                    children: [pText(rightHead, { bold: true, color: palette.primary, size: 24, after: 20 })]
-                  })
-                ]
-              }),
-              ...orgRows.map(
-                (r) =>
-                  new TableRow({
-                    children: [
-                      new TableCell({
-                        borders: cellBorder,
-                        width: { size: 52, type: WidthType.PERCENTAGE },
-                        margins: { top: 70, bottom: 70, left: 100, right: 100 },
-                        children: String(r.colLeft || '')
-                          .split('\n')
-                          .filter(Boolean)
-                          .map((l) => pListLine(l, 0))
-                      }),
-                      new TableCell({
-                        borders: cellBorder,
-                        width: { size: 48, type: WidthType.PERCENTAGE },
-                        margins: { top: 70, bottom: 70, left: 100, right: 100 },
-                        children: String(r.colRight || '')
-                          .split('\n')
-                          .filter(Boolean)
-                          .map((l) => pListLine(l, 0))
-                      })
-                    ]
-                  })
-              )
-            ]
-          }),
+          new Table({ width: { size: 100, type: WidthType.PERCENTAGE }, rows: [headerRow, ...dataRows] }),
           pText('', { after: 40 })
         );
       } else if (act.organization) {
         children.push(pText('d) Tổ chức thực hiện:', { bold: true, after: 40 }));
         appendRichTextToDocx(children, act.organization, 240);
       }
-
-      if (opts.integrateATM && act.atmNote) children.push(calloutBox('🛡️ Lồng ghép ATM: ', act.atmNote), pText('', { after: 40 }));
-      if ((opts.integrateDigital || opts.integrateAI) && act.digitalOrAiNote) {
-        children.push(calloutBox('💡 Lồng ghép Năng lực số / AI: ', act.digitalOrAiNote), pText('', { after: 40 }));
-      }
-      if (opts.diffHigh && act.diffHigh) children.push(pLabeled('🌟 Phân hóa HS Giỏi/Khá: ', act.diffHigh, 200));
-      if (opts.diffSupport && act.diffSupport) children.push(pLabeled('🤝 Hỗ trợ HS Yếu: ', act.diffSupport, 200));
     });
 
-    if (
-      plan.differentiationSummary &&
-      ((opts.diffHigh && plan.differentiationSummary.highAchievers) ||
-        (opts.diffSupport && plan.differentiationSummary.supportNeeded))
-    ) {
-      children.push(sectionHeading('IV. PHÂN HÓA THEO ĐỐI TƯỢNG HỌC SINH'));
-      if (opts.diffHigh && plan.differentiationSummary.highAchievers) {
-        children.push(pLabeled('🌟 Học sinh Giỏi / Khá: ', plan.differentiationSummary.highAchievers, 180));
-      }
-      if (opts.diffSupport && plan.differentiationSummary.supportNeeded) {
-        children.push(pLabeled('🤝 Học sinh Yếu / Cần hỗ trợ: ', plan.differentiationSummary.supportNeeded, 180));
-      }
-    }
-
     if (plan.homework) {
-      children.push(sectionHeading('DẶN DÒ & HƯỚNG DẪN VỀ NHÀ'));
+      children.push(sectionHeading('* HƯỚNG DẪN VỀ NHÀ'));
       appendRichTextToDocx(children, plan.homework, 240);
     }
 
@@ -687,6 +780,27 @@ export async function exportLessonPlanToDocx(plan, palette) {
       children.push(sectionHeading('PHỤ LỤC / KIỂM TRA ĐÁNH GIÁ KÈM THEO'));
       appendRichTextToDocx(children, plan.extraSections, 120);
     }
+
+    // Signature block with optional Teacher Signature Image
+    const signDateText = formatVietnameseSignDate(plan.signDate);
+    const fullDateLine = plan.location ? `${plan.location}, ${signDateText}` : signDateText;
+    const rightSignChildren = [
+      pText(fullDateLine, { align: AlignmentType.CENTER, italics: true, after: 20 }),
+      pText('Giáo viên', { align: AlignmentType.CENTER, bold: true, after: plan.signatureDataUrl ? 40 : 500 })
+    ];
+    if (plan.signatureDataUrl) {
+      const sigBytes = dataUrlToUint8Array(plan.signatureDataUrl);
+      if (sigBytes) {
+        rightSignChildren.push(
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { before: 20, after: 40 },
+            children: [new ImageRun({ data: sigBytes, transformation: { width: 140, height: 64 } })]
+          })
+        );
+      }
+    }
+    rightSignChildren.push(pText(plan.teacherName || 'Giáo viên', { align: AlignmentType.CENTER, bold: true }));
 
     children.push(pText('', { before: 160, after: 40 }));
     children.push(
@@ -699,17 +813,16 @@ export async function exportLessonPlanToDocx(plan, palette) {
                 borders: noBorder,
                 width: { size: 50, type: WidthType.PERCENTAGE },
                 children: plan.approverName
-                  ? [pText('DUYỆT CỦA TỔ CHUYÊN MÔN', { align: AlignmentType.CENTER, bold: true, after: 500 }), pText(plan.approverName, { align: AlignmentType.CENTER, bold: true })]
+                  ? [
+                      pText(plan.approverTitle || 'Tổ phó ký duyệt', { align: AlignmentType.CENTER, bold: true, after: 560 }),
+                      pText(plan.approverName, { align: AlignmentType.CENTER, bold: true })
+                    ]
                   : [pText('')]
               }),
               new TableCell({
                 borders: noBorder,
                 width: { size: 50, type: WidthType.PERCENTAGE },
-                children: [
-                  pText(formatVietnameseSignDate(plan.signDate), { align: AlignmentType.CENTER, italics: true, after: 20 }),
-                  pText('GIÁO VIÊN SOẠN', { align: AlignmentType.CENTER, bold: true, after: 500 }),
-                  pText(plan.teacherName || 'Giáo viên', { align: AlignmentType.CENTER, bold: true })
-                ]
+                children: rightSignChildren
               })
             ]
           })

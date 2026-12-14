@@ -24,10 +24,7 @@ export const settingsApp = {
       <div class="panel">
         <div class="panel-header">
           <h2 class="panel-title">Cấu hình API AI dùng chung &amp; Hồ sơ giáo viên</h2>
-          <div class="inline-actions">
-            <button type="button" class="btn btn-secondary btn-sm" id="cfgOpenPrompts">📝 Quản lý Prompt &amp; Hướng dẫn AI</button>
-            <span class="panel-meta">LƯU TRÊN TRÌNH DUYỆT</span>
-          </div>
+          <span class="panel-meta">LƯU TRÊN TRÌNH DUYỆT</span>
         </div>
         <div class="panel-body form-stack">
           <form id="sharedSettingsForm" class="form-stack">
@@ -125,7 +122,6 @@ export const settingsApp = {
     `;
 
     const provSel = container.querySelector('#cfgProvider');
-    container.querySelector('#cfgOpenPrompts')?.addEventListener('click', () => ctx?.navigate?.('prompts'));
     const presetSel = container.querySelector('#cfgModelPreset');
     const modelInp = container.querySelector('#cfgModel');
     const customWrap = container.querySelector('#cfgCustomUrlWrap');

@@ -34,17 +34,21 @@ export const DEFAULT_CONFIG = {
 
   // Teacher profile (persisted for 5512 Lesson Plans, Reports, Exports)
   defaultSchool: 'TRƯỜNG THPT ĐẦM DƠI',
-  defaultDepartment: 'Tổ Tin học - Công nghệ',
-  defaultTeacher: '',
-  defaultClasses: '11A1, 11A2',
+  defaultDepartment: 'TỔ: TIN HỌC – NGOẠI NGỮ',
+  defaultTeacher: 'Tiêu Anh Kiệt',
+  defaultClasses: '10A1, 10A9',
   defaultSubject: 'Tin học',
-  defaultApprover: '',
+  defaultLocation: 'Đầm Dơi',
+  defaultApproverTitle: 'Tổ phó ký duyệt',
+  defaultApprover: 'Lê Quang Hoài',
+  teacherSignatureDataUrl: '',
   defaultScore: 20,
 
   // 5512 Lesson Plan saved preferences
+  lessonHeaderStyle: 'dam-doi', // 'dam-doi' | 'quoc-hieu'
   lessonPaletteId: 'navy-academic',
   lessonSignDate: '',
-  lessonGrade: 'Khối 11',
+  lessonGrade: 'Khối 10',
   lessonIntegrateATM: true,
   lessonIntegrateDigital: true,
   lessonIntegrateAI: true,
