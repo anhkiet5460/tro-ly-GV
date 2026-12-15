@@ -11,6 +11,7 @@ import { lessonPlan5512App } from '../apps/lesson-plan-5512/index.js';
 import { vaultApp } from '../apps/vault/index.js';
 import { settingsApp } from '../apps/settings/index.js';
 import { atmDataApp } from '../apps/atm-data/index.js';
+import { olmNormalizerApp } from '../apps/olm-normalizer/index.js';
 
 export const APP_REGISTRY = [
   {
@@ -77,6 +78,19 @@ export const APP_REGISTRY = [
     isNew: true,
     ctaText: 'Xem & chỉnh dữ liệu →',
     module: atmDataApp
+  },
+  {
+    id: 'olm-normalizer',
+    code: '06',
+    title: 'Chuẩn hóa câu hỏi OLM',
+    shortDesc: 'Nhận câu hỏi từ .docx, .pdf, ảnh, văn bản; chuẩn hóa Trắc nghiệm [NB/TH/VD] & Đúng/Sai [TF], xuất .docx chuẩn OLM.',
+    icon: '✅',
+    accent: '#0284C7',
+    softBg: '#F0F9FF',
+    badge: 'Mới · OLM',
+    isNew: true,
+    ctaText: 'Chuẩn hóa câu hỏi →',
+    module: olmNormalizerApp
   },
   {
     id: 'settings',
