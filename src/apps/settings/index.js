@@ -8,9 +8,11 @@ import {
   getAllProblems,
   getAllSessions,
   getAllLessonPlans,
+  getAllOlmSets,
   saveProblem,
   saveSession,
   saveLessonPlan,
+  saveOlmSet,
   clearAllStorage
 } from '../../core/storage.js';
 import { escapeHtml, showToast, setAlert, downloadText, formatDate } from '../../core/ui.js';
@@ -191,24 +193,28 @@ export const settingsApp = {
     });
 
     container.querySelector('#btnBackupJson').addEventListener('click', async () => {
-      const [problems, sessions, lessonPlans] = await Promise.all([
+      const [problems, sessions, lessonPlans, olmSets] = await Promise.all([
         getAllProblems(),
         getAllSessions(),
-        getAllLessonPlans()
+        getAllLessonPlans(),
+        getAllOlmSets()
       ]);
+      const nowIso = new Date().toISOString();
       const payload = {
-        exportedAt: new Date().toISOString(),
-        version: 'tlgv_v1',
+        exportedAt: nowIso,
+        version: 'tlgv_v2',
         problems,
         sessions,
-        lessonPlans
+        lessonPlans,
+        olmSets
       };
+      saveConfig({ lastBackupAt: nowIso });
       downloadText(
         JSON.stringify(payload, null, 2),
-        `sao-luu-giao-vien-${new Date().toISOString().slice(0, 10)}.json`,
+        `sao-luu-giao-vien-${nowIso.slice(0, 10)}.json`,
         'application/json'
       );
-      showToast('Đã xuất tệp sao lưu .json');
+      showToast('Đã xuất tệp sao lưu .json (gồm Bài tập, Chấm bài, KHBD 5512 & OLM)');
     });
 
     container.querySelector('#inpRestoreJson').addEventListener('change', async (e) => {
@@ -227,6 +233,10 @@ export const settingsApp = {
         }
         for (const lp of data.lessonPlans || []) {
           await saveLessonPlan(lp);
+          count++;
+        }
+        for (const o of data.olmSets || []) {
+          await saveOlmSet(o);
           count++;
         }
         showToast(`Đã khôi phục ${count} mục dữ liệu (${formatDate(data.exportedAt)})!`);

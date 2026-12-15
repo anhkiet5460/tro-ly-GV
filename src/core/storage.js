@@ -4,12 +4,13 @@
 // ============================================================================
 
 const DB_NAME = 'tlgv_workspace_db_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const STORES = {
   PROBLEMS: 'problems',
   SESSIONS: 'sessions',
-  LESSON_PLANS: 'lessonPlans'
+  LESSON_PLANS: 'lessonPlans',
+  OLM_SETS: 'olmSets'
 };
 
 let dbPromise = null;
@@ -141,6 +142,17 @@ export async function saveLessonPlan(lp) {
 }
 export async function deleteLessonPlan(id) {
   return idbDelete(STORES.LESSON_PLANS, id);
+}
+
+// OLM Question Sets
+export async function getAllOlmSets() {
+  return sortByRecent(await idbGetAll(STORES.OLM_SETS));
+}
+export async function saveOlmSet(setObj) {
+  return idbPut(STORES.OLM_SETS, setObj);
+}
+export async function deleteOlmSet(id) {
+  return idbDelete(STORES.OLM_SETS, id);
 }
 
 // Clear all stores

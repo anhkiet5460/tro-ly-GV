@@ -11,8 +11,8 @@
 
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/styles/github.min.css" />
-  <link rel="stylesheet" href="./styles/main.css?v=20261215" />
-  <link rel="stylesheet" href="./styles/apps.css?v=20261215" />
+  <link rel="stylesheet" href="./styles/main.css?v=20261215c" />
+  <link rel="stylesheet" href="./styles/apps.css?v=20261215c" />
 </head>
 <body>
   <!-- Main Graph-Paper Canvas (Topbar removed per user request) -->
@@ -25,11 +25,28 @@
           <p class="ws-home-sub" id="homeTeacherGreeting">Chọn một mô-đun trên lưới để bắt đầu làm việc. Tất cả công cụ dùng chung một API Key.</p>
         </div>
         <div class="ws-home-meta inline-actions">
+          <input type="text" id="wsGlobalSearch" style="width:240px;padding:5px 10px;font-size:12.5px;" placeholder="🔍 Tìm nhanh bài tập, KHBD, OLM, ATM..." />
           <button type="button" class="ws-api-pill ws-pill-compact" id="btnHomeApiPill" title="Cấu hình Giáo viên &amp; API Key dùng chung">
             <span class="ws-status-dot" id="apiStatusDot"></span>
             <span id="apiStatusLabel">⚙ Cấu hình GV &amp; API</span>
           </button>
         </div>
+      </div>
+
+      <!-- Global Quick Search Results & Backup Reminder -->
+      <div id="wsBackupBanner" class="alert alert-warn row-between" style="margin-bottom:14px;" hidden>
+        <span id="wsBackupMsg"></span>
+        <div class="inline-actions">
+          <button type="button" class="btn btn-amber btn-sm" id="btnBannerBackup">💾 Sao lưu ngay (.json)</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnBannerDismiss">Để sau</button>
+        </div>
+      </div>
+      <div id="wsSearchPanel" class="panel" style="margin-bottom:18px;" hidden>
+        <div class="panel-header" style="padding:8px 14px;">
+          <strong id="wsSearchTitle" style="font-size:13px;">Kết quả tìm kiếm toàn hệ thống</strong>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnCloseGlobalSearch">✕ Đóng</button>
+        </div>
+        <div class="panel-body" id="wsSearchResults" style="padding:12px 14px;display:flex;flex-direction:column;gap:8px;"></div>
       </div>
 
       <!-- The Square-Grid App Tiles -->
@@ -82,6 +99,6 @@
   <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 
   <!-- Modular App Entry -->
-  <script type="module" src="./src/main.js?v=20261215"></script>
+  <script type="module" src="./src/main.js?v=20261215c"></script>
 </body>
 </html>

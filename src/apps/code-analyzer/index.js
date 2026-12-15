@@ -7,6 +7,7 @@ import { callAI } from '../../core/aiClient.js';
 import { getPrompt } from '../../core/prompts.js';
 import { getAllProblems, saveSession } from '../../core/storage.js';
 import { parseDocumentFile } from '../../core/fileParser.js';
+import { extractSamplesFromVnojMarkdown, verifySolutionAgainstCases } from '../../core/pyodide.js';
 import {
   uid,
   escapeHtml,
@@ -275,6 +276,7 @@ export const codeAnalyzerApp = {
             <div class="row-between">
               <strong id="caLoadedSummary">0 bài nộp</strong>
               <div class="inline-actions">
+                <button type="button" class="btn btn-amber btn-sm" id="caBtnPyodideSample">🐍 Chấm thử Python (Sample)</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="caBtnSim">🔍 So trùng lặp</button>
                 <button type="button" class="btn btn-danger btn-sm" id="caBtnClearSubs">Xóa DS</button>
               </div>
@@ -332,6 +334,7 @@ export const codeAnalyzerApp = {
         </div>
         <div class="panel-body form-stack">
           <div class="stats-strip" id="caStatsRow"></div>
+          <div id="caScoreChart" hidden></div>
           <div class="alert alert-info" id="caClassSumBox" hidden></div>
 
           <div class="row-between">
@@ -575,6 +578,42 @@ export const codeAnalyzerApp = {
         <div class="stat-box"><div class="stat-label">Cặp giống nhau</div><div class="stat-val">${session.similarityPairs.length}</div></div>
       `;
 
+      // Render Score Distribution Bar Chart
+      const chartEl = container.querySelector('#caScoreChart');
+      if (scores.length) {
+        const bHigh = scores.filter((x) => x / maxScore >= 0.85).length;
+        const bGood = scores.filter((x) => x / maxScore >= 0.7 && x / maxScore < 0.85).length;
+        const bMid = scores.filter((x) => x / maxScore >= 0.5 && x / maxScore < 0.7).length;
+        const bLow = scores.filter((x) => x / maxScore < 0.5).length;
+        const buckets = [
+          { label: 'Giỏi (≥85%)', count: bHigh, color: '#047857' },
+          { label: 'Khá (70–84%)', count: bGood, color: '#1D4ED8' },
+          { label: 'TB (50–69%)', count: bMid, color: '#B45309' },
+          { label: 'Yếu (<50%)', count: bLow, color: '#BE123C' }
+        ];
+        chartEl.hidden = false;
+        chartEl.innerHTML = `
+          <div style="border:1px solid var(--border);border-radius:4px;padding:10px 14px;background:var(--surface-subtle);">
+            <div style="font-size:12.5px;font-weight:600;margin-bottom:8px;">📊 Biểu đồ phân bố điểm (${scores.length} bài)</div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;">
+              ${buckets
+                .map((b) => {
+                  const pct = Math.round((b.count / scores.length) * 100);
+                  return `
+                  <div>
+                    <div class="row-between" style="font-size:11.5px;margin-bottom:3px;">
+                      <span>${b.label}</span><strong>${b.count} (${pct}%)</strong>
+                    </div>
+                    <div class="progress-track"><div class="progress-fill" style="width:${pct}%;background:${b.color};"></div></div>
+                  </div>`;
+                })
+                .join('')}
+            </div>
+          </div>`;
+      } else {
+        chartEl.hidden = true;
+      }
+
       container.querySelector('#caTabStuCount').textContent = session.submissions.length;
       container.querySelector('#caTabSimCount').textContent = session.similarityPairs.length;
 
@@ -642,6 +681,44 @@ export const codeAnalyzerApp = {
             .join('')
         : '<span class="hint">Không phát hiện cặp bài nộp trùng lặp vượt ngưỡng.</span>';
     };
+
+    container.querySelector('#caBtnPyodideSample').addEventListener('click', async () => {
+      const probText = container.querySelector('#caProbText').value;
+      const samples = extractSamplesFromVnojMarkdown(probText);
+      if (!samples.length) {
+        return showToast('Không tìm thấy mục ## Sample Input / ## Sample Output chuẩn VNOJ trong đề bài.');
+      }
+      const pySubs = session.submissions.filter((s) => s.selected !== false && /python/i.test(s.language));
+      if (!pySubs.length) {
+        return showToast('Chưa có bài nộp Python (.py) nào được chọn để chạy Pyodide.');
+      }
+      const cases = samples.map((sp, idx) => ({
+        index: idx + 1,
+        inputText: sp.input + '\n',
+        outputText: sp.output + '\n'
+      }));
+      showToast(`Đang chạy chấm thử ${pySubs.length} bài Python trên ${cases.length} Sample Test...`);
+      for (const sub of pySubs) {
+        try {
+          const res = await verifySolutionAgainstCases({ solutionCodePy: sub.code, cases });
+          sub.sampleVerdict = `Sample Pyodide: ${res.passedCount}/${res.totalCount} AC`;
+          if (!sub.analysis) {
+            sub.analysis = {
+              score: Math.round(((res.passedCount / res.totalCount) * session.maxScore) * 10) / 10,
+              level: res.passedCount === res.totalCount ? 'Qua Sample' : 'Sai Sample',
+              approach: 'Chấm thử Pyodide',
+              timeComplexity: `${res.maxTimeMs}ms`,
+              studentFeedback: `- ${sub.sampleVerdict}`
+            };
+            sub.status = 'done';
+          }
+        } catch (err) {
+          sub.sampleVerdict = `Lỗi chạy: ${err.message}`;
+        }
+      }
+      renderResults();
+      showToast(`Đã chấm thử xong ${pySubs.length} bài Python!`);
+    });
 
     container.querySelector('#caBtnSim').addEventListener('click', () => {
       const thresh = Number(container.querySelector('#caSimThresh').value) || 75;

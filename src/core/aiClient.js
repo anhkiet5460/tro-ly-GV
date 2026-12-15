@@ -5,6 +5,32 @@
 
 import { getConfig } from './config.js';
 
+const apiCallTimestamps = [];
+const usageListeners = new Set();
+
+export function getApiUsageStats() {
+  const now = Date.now();
+  const lastMin = apiCallTimestamps.filter((t) => now - t <= 60_000).length;
+  return {
+    totalSession: apiCallTimestamps.length,
+    lastMinute: lastMin,
+    isNearLimit: lastMin >= 10
+  };
+}
+
+export function subscribeApiUsage(fn) {
+  usageListeners.add(fn);
+  return () => usageListeners.delete(fn);
+}
+
+function recordApiCall() {
+  apiCallTimestamps.push(Date.now());
+  const stats = getApiUsageStats();
+  usageListeners.forEach((fn) => {
+    try { fn(stats); } catch (_) {}
+  });
+}
+
 const LATEX_T_CMDS = /^(times|text|textbf|textit|texttt|to\b|top\b|tau\b|theta\b|tilde|triangle|tan\b)/;
 const LATEX_N_CMDS = /^(neq\b|ne\b|notin\b|nabla\b|nu\b|newline\b|neg\b)/;
 const LATEX_R_CMDS = /^(rightarrow\b|Rightarrow\b|right\b|rho\b|rfloor\b|rceil\b|rangle\b)/;
@@ -180,6 +206,8 @@ export async function callAI({
   if (!model) {
     throw new Error('Chưa chọn Model AI trong phần Cấu hình API.');
   }
+
+  recordApiCall();
 
   const mediaList = [
     ...(Array.isArray(mediaAttachments) ? mediaAttachments : []),

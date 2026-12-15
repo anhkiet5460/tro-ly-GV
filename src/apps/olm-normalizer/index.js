@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { callAI } from '../../core/aiClient.js';
+import { saveOlmSet } from '../../core/storage.js';
 import { parseDocumentFile } from '../../core/fileParser.js';
 import { uid, escapeHtml, copyToClipboard, showToast, setAlert } from '../../core/ui.js';
 import {
@@ -123,12 +124,16 @@ const DEMO_OLM_QUESTIONS = [
 export const olmNormalizerApp = {
   id: 'olm-normalizer',
 
-  mount(container) {
+  mount(container, ctx) {
+    const incomingSet = ctx?.params?.olmSet;
+    const incomingRaw = ctx?.params?.rawText || '';
+
     let state = {
-      setTitle: 'Bo_Cau_Hoi_OLM',
-      questions: [],
+      id: incomingSet?.id || uid('olmset'),
+      setTitle: incomingSet?.setTitle || 'Bo_Cau_Hoi_OLM',
+      questions: incomingSet?.questions ? structuredClone(incomingSet.questions) : [],
       mediaAttachments: [],
-      extractedImages: {},
+      extractedImages: incomingSet?.extractedImages ? structuredClone(incomingSet.extractedImages) : {},
       filterType: 'all',
       renumberByType: true,
       includeSolution: true
@@ -154,7 +159,7 @@ export const olmNormalizerApp = {
                 <input type="file" id="olmFileInput" multiple accept=".docx,.pdf,.png,.jpg,.jpeg,.webp,.txt,.md" hidden />
               </label>
             </div>
-            <textarea id="olmRawInput" rows="6" placeholder="Dán danh sách câu hỏi thô vào đây — hoặc bấm Đính kèm tệp (.docx, .pdf, ảnh chụp đề)..."></textarea>
+            <textarea id="olmRawInput" rows="6" placeholder="Dán danh sách câu hỏi thô vào đây — hoặc bấm Đính kèm tệp (.docx, .pdf, ảnh chụp đề)...">${escapeHtml(incomingRaw)}</textarea>
           </div>
 
           <div class="form-grid-3">
@@ -193,6 +198,8 @@ export const olmNormalizerApp = {
           <h2 class="panel-title">Danh sách câu hỏi đã chuẩn hóa OLM</h2>
           <div class="inline-actions">
             <button type="button" class="btn btn-secondary btn-sm" id="olmBtnAddQ">+ Thêm câu</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="olmBtnSaveVault">💾 Lưu vào Kho</button>
+            <button type="button" class="btn btn-amber btn-sm" id="olmBtnSendKhbd">📘 Đưa sang KHBD 5512 →</button>
             <button type="button" class="btn btn-secondary btn-sm" id="olmBtnCopyText">📋 Chép văn bản</button>
             <button type="button" class="btn btn-primary btn-sm" id="olmBtnExportDocx">📄 Xuất Word (.docx) chuẩn OLM</button>
           </div>
@@ -492,6 +499,33 @@ NHIỆM VỤ: Đọc toàn bộ câu hỏi từ văn bản hoặc tệp đính k
       }
     });
 
+    container.querySelector('#olmBtnSaveVault').addEventListener('click', async () => {
+      if (!state.questions.length) return showToast('Chưa có câu hỏi nào để lưu.');
+      state.setTitle = container.querySelector('#olmSetTitle').value.trim() || 'Bo_Cau_Hoi_OLM';
+      await saveOlmSet({
+        id: state.id,
+        setTitle: state.setTitle,
+        questions: state.questions,
+        extractedImages: state.extractedImages
+      });
+      showToast('Đã lưu bộ câu hỏi OLM vào Kho lưu trữ!');
+    });
+
+    container.querySelector('#olmBtnSendKhbd').addEventListener('click', () => {
+      if (!state.questions.length) return showToast('Chưa có câu hỏi nào để chuyển.');
+      const quizText = buildOlmPlainText(state.questions, {
+        renumberByType: container.querySelector('#olmOptRenumber').checked,
+        includeSolution: container.querySelector('#olmOptSol').checked
+      });
+      ctx?.navigate?.('lesson-plan-5512', {
+        incomingOlmQuiz: {
+          title: container.querySelector('#olmSetTitle').value.trim() || 'Câu hỏi củng cố OLM',
+          text: quizText,
+          count: state.questions.length
+        }
+      });
+    });
+
     container.querySelector('#olmBtnCopyText').addEventListener('click', () => {
       if (!state.questions.length) return showToast('Chưa có câu hỏi để sao chép.');
       const txt = buildOlmPlainText(state.questions, {
@@ -509,5 +543,10 @@ NHIỆM VỤ: Đọc toàn bộ câu hỏi từ văn bản hoặc tệp đính k
         extractedImages: state.extractedImages
       });
     });
+
+    if (state.questions.length) {
+      container.querySelector('#olmSetTitle').value = state.setTitle;
+      renderQuestions();
+    }
   }
 };

@@ -27,6 +27,44 @@ export function toThemisCode(vnojCode) {
   return norm.replace(/^thptdd_/, '').toUpperCase() || 'BAI1';
 }
 
+/**
+ * Detect Input/Output file format from raw or standardized problem statement.
+ * Recognizes patterns like TENBAI.INP / TENBAI.OUT, bai1.in / bai1.out, or stdin/stdout.
+ */
+export function detectIOFromProblemText(text, fallbackCode = 'thptdd_bai1') {
+  const src = String(text || '');
+  const inpMatch = src.match(/\b([A-Za-z][A-Za-z0-9_]{0,31})\.(inp|in)\b/i);
+  const outMatch = src.match(/\b([A-Za-z][A-Za-z0-9_]{0,31})\.(out|ans)\b/i);
+
+  const fallbackBase = toThemisCode(fallbackCode);
+  if (inpMatch || outMatch) {
+    const inpBase = (inpMatch?.[1] || outMatch?.[1] || fallbackBase).toUpperCase();
+    const outBase = (outMatch?.[1] || inpMatch?.[1] || fallbackBase).toUpperCase();
+    const inpExt = (inpMatch?.[2] || 'INP').toUpperCase();
+    const outExt = (outMatch?.[2] || 'OUT').toUpperCase();
+    const hasMismatch = Boolean(inpMatch && outMatch && inpBase !== outBase);
+    return {
+      ioMode: 'file',
+      folderName: inpBase,
+      inputFile: `${inpBase}.${inpExt}`,
+      outputFile: `${outBase}.${outExt}`,
+      hasMismatch,
+      summary: hasMismatch
+        ? `Phát hiện tên tệp Input (${inpBase}.${inpExt}) và Output (${outBase}.${outExt}) khác tên gốc — hãy kiểm tra lại!`
+        : `Phát hiện nộp bằng tệp: ${inpBase}.${inpExt} / ${outBase}.${outExt} (Thư mục Themis: ${inpBase}).`
+    };
+  }
+
+  return {
+    ioMode: 'stdio',
+    folderName: fallbackBase,
+    inputFile: `${fallbackBase}.INP`,
+    outputFile: `${fallbackBase}.OUT`,
+    hasMismatch: false,
+    summary: `Không thấy tên tệp .INP/.OUT trong đề → Chuẩn VNOJ (stdin/stdout). Tên gói Themis mặc định: ${fallbackBase}/${fallbackBase}.INP & .OUT.`
+  };
+}
+
 export function extractSamplesFromVnojMarkdown(mdText) {
   const src = String(mdText || '').replace(/\r\n/g, '\n');
   const samples = [];
@@ -190,7 +228,9 @@ export async function generateTestSuiteInBrowser({ problem, testPlan, generatorS
 
   const py = await ensurePyodide(onStatus);
   const vnojCode = normalizeVnojCode(problem.code || 'thptdd_bai1');
-  const themisCode = toThemisCode(vnojCode);
+  const themisCode = (problem.ioConfig?.folderName || toThemisCode(vnojCode)).trim().toUpperCase() || 'BAI1';
+  const inputFileName = (problem.ioConfig?.inputFile || `${themisCode}.INP`).trim();
+  const outputFileName = (problem.ioConfig?.outputFile || `${themisCode}.OUT`).trim();
   const samples = extractSamplesFromVnojMarkdown(problem.content || '');
 
   onStatus('Đang kiểm tra script sinh dữ liệu đầu vào...');
@@ -280,6 +320,8 @@ if "generate_input" not in _ct_gen_ns:
   const { initYml, themisBlob, vnojBlob } = await rebuildTestZipBlobs({
     vnojCode,
     themisCode,
+    inputFileName,
+    outputFileName,
     problemContent: problem.content || '',
     cases
   });
@@ -287,6 +329,8 @@ if "generate_input" not in _ct_gen_ns:
   return {
     vnojCode,
     themisCode,
+    inputFileName,
+    outputFileName,
     cases,
     maxTimeMs,
     initYml,
@@ -295,8 +339,17 @@ if "generate_input" not in _ct_gen_ns:
   };
 }
 
-export async function rebuildTestZipBlobs({ vnojCode, themisCode, problemContent = '', cases = [] }) {
+export async function rebuildTestZipBlobs({
+  vnojCode,
+  themisCode,
+  inputFileName = '',
+  outputFileName = '',
+  problemContent = '',
+  cases = []
+}) {
   if (!window.JSZip) throw new Error('Thư viện JSZip chưa sẵn sàng.');
+  const inpName = (inputFileName || `${themisCode}.INP`).trim();
+  const outName = (outputFileName || `${themisCode}.OUT`).trim();
 
   // Package Themis ZIP
   const zThemis = new window.JSZip();
@@ -304,8 +357,8 @@ export async function rebuildTestZipBlobs({ vnojCode, themisCode, problemContent
   cases.forEach((c) => {
     const folderName = `Test${String(c.index).padStart(2, '0')}`;
     const f = tRoot.folder(folderName);
-    f.file(`${themisCode}.INP`, c.inputText);
-    f.file(`${themisCode}.OUT`, c.outputText);
+    f.file(inpName, c.inputText);
+    f.file(outName, c.outputText);
   });
   const themisBlob = await zThemis.generateAsync({ type: 'blob' });
 
@@ -405,4 +458,49 @@ export async function verifySolutionAgainstCases({ solutionCodePy, themisCode = 
     maxTimeMs,
     results
   };
+}
+
+export async function validateCasesInBrowser({ validatorScript, cases = [], onStatus = () => {} }) {
+  const cleanVal = normalizePythonSource(validatorScript || '').trim();
+  if (!cleanVal) throw new Error('Chưa có script Python Validator (validate_input).');
+  if (!cases.length) throw new Error('Chưa có bộ test case nào để kiểm tra ràng buộc.');
+
+  const py = await ensurePyodide(onStatus);
+  py.globals.set('_ct_val_code', cleanVal);
+  try {
+    await py.runPythonAsync(`
+_ct_val_ns = {"math": math, "re": re, "collections": collections}
+exec(compile(_ct_val_code, "<validator.py>", "exec"), _ct_val_ns)
+if "validate_input" not in _ct_val_ns:
+    raise RuntimeError("Script Validator thiếu hàm def validate_input(inp_text: str) -> tuple[bool, str]")
+`);
+  } catch (err) {
+    throw new Error(`Lỗi cú pháp trong Validator:\n${cleanPyodideError(err)}`);
+  }
+
+  const results = [];
+  let validCount = 0;
+  for (let i = 0; i < cases.length; i++) {
+    const c = cases[i];
+    onStatus(`Đang kiểm tra ràng buộc Input Test #${c.index}/${cases.length}...`);
+    await new Promise((r) => setTimeout(r, 0));
+    py.globals.set('_ct_val_inp', c.inputText);
+    try {
+      const outProxy = await py.runPythonAsync(`
+_r = _ct_val_ns["validate_input"](_ct_val_inp)
+if isinstance(_r, tuple) and len(_r) >= 2:
+    _ok, _msg = bool(_r[0]), str(_r[1])
+else:
+    _ok, _msg = bool(_r), ("Hợp lệ" if _r else "Không đạt ràng buộc")
+(_ok, _msg)
+`);
+      const [ok, msg] = outProxy.toJs();
+      outProxy.destroy();
+      if (ok) validCount++;
+      results.push({ index: c.index, valid: Boolean(ok), message: String(msg || '') });
+    } catch (err) {
+      results.push({ index: c.index, valid: false, message: cleanPyodideError(err) });
+    }
+  }
+  return { validCount, totalCount: cases.length, results };
 }

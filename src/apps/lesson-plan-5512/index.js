@@ -8,9 +8,10 @@
 import { getConfig, saveConfig } from '../../core/config.js';
 import { callAI } from '../../core/aiClient.js';
 import { getPrompt } from '../../core/prompts.js';
-import { saveLessonPlan } from '../../core/storage.js';
+import { saveLessonPlan, getAllOlmSets } from '../../core/storage.js';
 import { parseDocumentFile, fileToDataUrl } from '../../core/fileParser.js';
-import { uid, escapeHtml, showToast, setAlert } from '../../core/ui.js';
+import { uid, escapeHtml, showToast, setAlert, openModal, closeModal } from '../../core/ui.js';
+import { buildOlmPlainText } from '../olm-normalizer/exporter.js';
 import { LESSON_PALETTES, getPaletteById } from './palettes.js';
 import { OFFICIAL_ATM_FRAMEWORK_BY_GRADE, SAMPLE_TEACHER_KHBD_11 } from './atmData.js';
 import {
@@ -397,6 +398,13 @@ export const lessonPlan5512App = {
             </div>
           </div>
 
+          <div class="row-between" style="padding:8px 12px;border:1px solid var(--grid-line);border-radius:4px;background:var(--surface-subtle);">
+            <div class="inline-actions" id="lpClassProfilesBar">
+              <strong style="font-size:12.5px;">📚 Phân công lớp đã lưu:</strong>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="lpBtnSaveClassProfile">+ Lưu phân công hiện tại</button>
+          </div>
+
           <div class="field">
             <label>Bộ màu sắc thiết kế giáo án (Xem trước, .docx &amp; PDF)</label>
             <div class="palette-grid" id="lpPaletteGrid"></div>
@@ -449,10 +457,14 @@ export const lessonPlan5512App = {
           <div class="field">
             <div class="field-head">
               <label for="lpRawSource">Kế hoạch bài dạy gốc <span class="hint">(Hệ thống phân tích cấu trúc sẵn có, giữ nguyên nội dung cốt lõi và lồng ghép tự nhiên các mục đã chọn)</span></label>
-              <label class="btn btn-primary btn-sm" style="cursor:pointer;">
-                📎 Đính kèm KHBD (.docx / .pdf / .txt)
-                <input type="file" id="lpFileInput" accept=".docx,.pdf,.txt,.md" hidden />
-              </label>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-secondary btn-sm" id="lpBtnImportOlm">📥 Chèn câu hỏi OLM từ Kho</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="lpBtnSendOlm">📤 Tách trắc nghiệm sang OLM →</button>
+                <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+                  📎 Đính kèm KHBD (.docx / .pdf / .txt)
+                  <input type="file" id="lpFileInput" accept=".docx,.pdf,.txt,.md" hidden />
+                </label>
+              </div>
             </div>
             <textarea id="lpRawSource" rows="6" placeholder="Tải lên tệp KHBD .docx / .pdf có sẵn hoặc dán nội dung KHBD gốc vào đây...">${escapeHtml(plan.originalContent || '')}</textarea>
           </div>
@@ -471,6 +483,7 @@ export const lessonPlan5512App = {
         <div class="panel-header">
           <h2 class="panel-title" id="lpPreviewTitle">Xem trước Kế hoạch bài dạy (Công văn 5512)</h2>
           <div class="inline-actions">
+            <button type="button" class="btn btn-amber btn-sm" id="lpBtnInlineEdit">✏️ Sửa trực tiếp trên bản xem trước</button>
             <button type="button" class="btn btn-secondary btn-sm" id="lpBtnSaveVault">💾 Lưu vào Kho</button>
             <button type="button" class="btn btn-primary btn-sm" id="lpBtnExportDocx">📄 Xuất Word (.docx)</button>
             <button type="button" class="btn btn-emerald btn-sm" id="lpBtnExportPdf">🖨️ Xuất PDF (A4)</button>
@@ -885,6 +898,122 @@ export const lessonPlan5512App = {
       }
     });
 
+    // Class Profiles (Semester Presets)
+    let classProfiles = Array.isArray(cfg.classProfiles) ? structuredClone(cfg.classProfiles) : [];
+    const renderClassProfiles = () => {
+      const bar = container.querySelector('#lpClassProfilesBar');
+      const chips = classProfiles
+        .map(
+          (cp, idx) => `
+          <span class="media-chip" style="cursor:pointer;">
+            <span data-apply-cp="${idx}">${escapeHtml(cp.label)}</span>
+            <button type="button" data-del-cp="${idx}" title="Xóa">✕</button>
+          </span>`
+        )
+        .join('');
+      bar.innerHTML = `<strong style="font-size:12.5px;">📚 Phân công lớp đã lưu:</strong> ${
+        chips || '<span class="hint">Chưa lưu phân công nào</span>'
+      }`;
+
+      bar.querySelectorAll('[data-apply-cp]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const cp = classProfiles[Number(el.dataset.applyCp)];
+          if (!cp) return;
+          container.querySelector('#lpGrade').value = cp.gradeLevel || 'Khối 10';
+          container.querySelector('#lpClasses').value = cp.classNames || '';
+          container.querySelector('#lpSubject').value = cp.subjectName || 'Tin học';
+          if (cp.approverName !== undefined) container.querySelector('#lpApprover').value = cp.approverName;
+          syncAdminToPlanAndSave();
+          renderPreview();
+          showToast(`Đã chuyển sang phân công: ${cp.label}`);
+        });
+      });
+
+      bar.querySelectorAll('[data-del-cp]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          classProfiles.splice(Number(btn.dataset.delCp), 1);
+          saveConfig({ classProfiles });
+          renderClassProfiles();
+        });
+      });
+    };
+
+    container.querySelector('#lpBtnSaveClassProfile').addEventListener('click', () => {
+      syncAdminToPlanAndSave();
+      const label = `${plan.gradeLevel} · ${plan.classNames || 'Chưa ghi lớp'} (${plan.subjectName})`;
+      const existsIdx = classProfiles.findIndex((c) => c.label === label);
+      const item = {
+        label,
+        gradeLevel: plan.gradeLevel,
+        classNames: plan.classNames,
+        subjectName: plan.subjectName,
+        approverName: plan.approverName
+      };
+      if (existsIdx >= 0) classProfiles[existsIdx] = item;
+      else classProfiles.unshift(item);
+      saveConfig({ classProfiles });
+      renderClassProfiles();
+      showToast(`Đã lưu phân công lớp: ${label}`);
+    });
+
+    // Cross-link OLM <-> KHBD 5512
+    container.querySelector('#lpBtnImportOlm').addEventListener('click', async () => {
+      const sets = await getAllOlmSets();
+      if (!sets.length) {
+        return showToast('Chưa có bộ câu hỏi OLM nào trong Kho. Hãy tạo & lưu ở ô "06. Chuẩn hóa câu hỏi OLM" trước.');
+      }
+      openModal({
+        title: 'Chọn bộ câu hỏi OLM để chèn vào Hoạt động Luyện tập',
+        bodyHtml: `<div class="form-stack">${sets
+          .map(
+            (s) => `
+          <div class="row-between" style="padding:8px 10px;border:1px solid var(--border);border-radius:4px;">
+            <div><strong>${escapeHtml(s.setTitle)}</strong> <span class="hint">(${(s.questions || []).length} câu)</span></div>
+            <button type="button" class="btn btn-primary btn-sm" data-pick-olm="${escapeHtml(s.id)}">Chèn vào giáo án</button>
+          </div>`
+          )
+          .join('')}</div>`
+      });
+      document.querySelectorAll('[data-pick-olm]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const picked = sets.find((x) => x.id === btn.dataset.pickOlm);
+          if (!picked) return;
+          const qText = buildOlmPlainText(picked.questions || [], { renumberByType: true, includeSolution: true });
+          const rawEl = container.querySelector('#lpRawSource');
+          const block = `\n\n--- CÂU HỎI LUYỆN TẬP TÍCH HỢP TỪ OLM (${picked.setTitle}) ---\n${qText}`;
+          rawEl.value = (rawEl.value || '') + block;
+          plan.originalContent = rawEl.value;
+          closeModal();
+          showToast(`Đã chèn ${(picked.questions || []).length} câu hỏi OLM vào giáo án!`);
+        });
+      });
+    });
+
+    container.querySelector('#lpBtnSendOlm').addEventListener('click', () => {
+      const raw = container.querySelector('#lpRawSource').value.trim();
+      if (!raw) return showToast('Chưa có nội dung KHBD để tách câu hỏi trắc nghiệm.');
+      ctx?.navigate?.('olm-normalizer', { rawText: raw });
+    });
+
+    // Inline Direct Editing on Preview
+    let isInlineEditing = false;
+    const btnInlineEdit = container.querySelector('#lpBtnInlineEdit');
+    btnInlineEdit.addEventListener('click', () => {
+      const sheet = elPreviewWrap.querySelector('.khbd-preview-sheet');
+      if (!sheet) return;
+      isInlineEditing = !isInlineEditing;
+      sheet.contentEditable = isInlineEditing ? 'true' : 'false';
+      sheet.style.outline = isInlineEditing ? '2px dashed var(--cobalt)' : 'none';
+      btnInlineEdit.textContent = isInlineEditing ? '✅ Xong chỉnh sửa trực tiếp' : '✏️ Sửa trực tiếp trên bản xem trước';
+      if (isInlineEditing) {
+        sheet.focus();
+        showToast('Đang bật chế độ sửa trực tiếp: bạn có thể gõ sửa chữ ngay trên bản xem trước rồi in PDF!');
+      } else {
+        showToast('Đã áp dụng nội dung chỉnh sửa trực tiếp trên bản xem trước.');
+      }
+    });
+
     container.querySelector('#lpBtnSaveVault').addEventListener('click', async () => {
       syncAdminToPlanAndSave();
       await saveLessonPlan(plan);
@@ -899,10 +1028,36 @@ export const lessonPlan5512App = {
 
     container.querySelector('#lpBtnExportPdf').addEventListener('click', () => {
       syncAdminToPlanAndSave();
+      const sheet = elPreviewWrap.querySelector('.khbd-preview-sheet');
+      if (sheet && isInlineEditing) {
+        const printRoot = document.getElementById('printRoot');
+        printRoot.innerHTML = sheet.outerHTML;
+        const pSheet = printRoot.querySelector('.khbd-preview-sheet');
+        if (pSheet) {
+          pSheet.contentEditable = 'false';
+          pSheet.style.outline = 'none';
+          pSheet.style.border = 'none';
+          pSheet.style.padding = '0';
+          pSheet.style.maxWidth = '100%';
+        }
+        setTimeout(() => window.print(), 180);
+        return;
+      }
       const targetPlan = plan.mode === 'template' ? buildStandardTemplatePlan(plan) : plan;
       printLessonPlanToPdf(targetPlan, getPaletteById(plan.paletteId));
     });
 
+    // Handle incoming OLM quiz from Module 06
+    if (ctx?.params?.incomingOlmQuiz?.text) {
+      const inc = ctx.params.incomingOlmQuiz;
+      const rawEl = container.querySelector('#lpRawSource');
+      const block = `\n\n--- CÂU HỎI LUYỆN TẬP TỪ OLM (${inc.title}) ---\n${inc.text}`;
+      rawEl.value = (rawEl.value || '') + block;
+      plan.originalContent = rawEl.value;
+      showToast(`Đã nhận ${inc.count} câu hỏi từ OLM vào giáo án!`);
+    }
+
+    renderClassProfiles();
     renderAtmTable();
     renderPalettes();
     renderMediaBar();

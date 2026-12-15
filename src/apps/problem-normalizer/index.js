@@ -5,14 +5,16 @@
 import { getConfig } from '../../core/config.js';
 import { callAI, extractCodeFromText } from '../../core/aiClient.js';
 import { getPrompt } from '../../core/prompts.js';
-import { saveProblem } from '../../core/storage.js';
+import { saveProblem, getAllProblems } from '../../core/storage.js';
 import { parseDocumentFile } from '../../core/fileParser.js';
 import {
   normalizeVnojCode,
   toThemisCode,
+  detectIOFromProblemText,
   normalizePythonSource,
   generateTestSuiteInBrowser,
   verifySolutionAgainstCases,
+  validateCasesInBrowser,
   rebuildTestZipBlobs
 } from '../../core/pyodide.js';
 import {
@@ -239,6 +241,36 @@ export const problemNormalizerApp = {
               </div>
             </div>
 
+            <!-- Input/Output Format & Test File Naming Check -->
+            <div style="padding:12px;border:1px solid var(--border);border-radius:4px;background:var(--surface-subtle);" class="form-stack">
+              <div class="row-between">
+                <strong style="font-size:13px;">📂 Kiểm tra định dạng nộp bài (Input / Output) &amp; Tên bộ Test</strong>
+                <button type="button" class="btn btn-secondary btn-sm" id="pnBtnDetectIO">🔍 Tự nhận diện từ đề bài</button>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">
+                <div class="field">
+                  <label for="pnIoMode">Cấu trúc nộp bài</label>
+                  <select id="pnIoMode">
+                    <option value="stdio">Chuẩn VNOJ (stdin / stdout)</option>
+                    <option value="file">Nộp tệp Themis (.INP / .OUT)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pnIoFolder">Thư mục bài (Themis)</label>
+                  <input type="text" id="pnIoFolder" class="mono" placeholder="TENBAI" />
+                </div>
+                <div class="field">
+                  <label for="pnIoInp">Tên tệp Input</label>
+                  <input type="text" id="pnIoInp" class="mono" placeholder="TENBAI.INP" />
+                </div>
+                <div class="field">
+                  <label for="pnIoOut">Tên tệp Output</label>
+                  <input type="text" id="pnIoOut" class="mono" placeholder="TENBAI.OUT" />
+                </div>
+              </div>
+              <div class="alert" id="pnIoAlert" hidden style="margin:0;"></div>
+            </div>
+
             <div class="field">
               <div class="field-head">
                 <label for="pnContent">4. Nội dung bài toán (Markdown + LaTeX <code>~...~</code>)</label>
@@ -257,6 +289,8 @@ export const problemNormalizerApp = {
               </div>
             </div>
 
+            <div class="alert alert-warn" id="pnDupAlert" hidden></div>
+
             <details class="details-box">
               <summary>▶ Lời giải tham chiếu (Python 3 chạy tạo Output Test &amp; C++17 lưu trữ)</summary>
               <div class="details-inner form-grid-2">
@@ -274,6 +308,17 @@ export const problemNormalizerApp = {
                   </div>
                   <textarea id="pnSolCpp" class="mono" rows="8"></textarea>
                 </div>
+              </div>
+            </details>
+
+            <details class="details-box">
+              <summary>💡 Gợi ý từng mức (Progressive Hints) &amp; Lời giải theo từng Subtask (giáo án chữa bài)</summary>
+              <div class="details-inner form-stack">
+                <div class="row-between">
+                  <span class="hint">Tạo nhanh gợi ý 3 mức độ và chiến lược giải từng Subtask cho học sinh.</span>
+                  <button type="button" class="btn btn-amber btn-sm" id="pnBtnGenHints">⚡ AI sinh Gợi ý &amp; Lời giải Subtask</button>
+                </div>
+                <textarea id="pnHintsText" rows="6" placeholder="Gợi ý mức 1 (tư duy), mức 2 (cấu trúc dữ liệu), mức 3 (tối ưu từng Subtask)..."></textarea>
               </div>
             </details>
 
@@ -435,6 +480,21 @@ export const problemNormalizerApp = {
               </div>
             </details>
 
+            <details class="details-box">
+              <summary>🛡️ Validator kiểm tra ràng buộc dữ liệu Input (<code>validator.py</code>)</summary>
+              <div class="details-inner form-stack">
+                <div class="row-between">
+                  <span class="hint">Hàm <code>validate_input(inp_text: str) -&gt; tuple[bool, str]</code> kiểm tra 100% test sinh ra đúng giới hạn đề.</span>
+                  <div class="inline-actions">
+                    <button type="button" class="btn btn-amber btn-sm" id="pnBtnAiValidator">⚡ AI viết Validator</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="pnBtnRunValidator">🛡️ Kiểm tra ràng buộc tất cả Test</button>
+                  </div>
+                </div>
+                <textarea id="pnValidatorScript" class="mono" rows="7" placeholder="def validate_input(inp_text: str):&#10;    # Kiểm tra định dạng và giới hạn dữ liệu&#10;    return True, 'OK'"></textarea>
+                <div class="alert" id="pnValAlert" hidden></div>
+              </div>
+            </details>
+
             <div class="row-between">
               <button type="button" class="btn btn-secondary" data-goto="2">◀ Quay lại Bước 2</button>
             </div>
@@ -452,9 +512,60 @@ export const problemNormalizerApp = {
     const elSolPy = container.querySelector('#pnSolPy');
     const elSolCpp = container.querySelector('#pnSolCpp');
     const elGenScript = container.querySelector('#pnGenScript');
+    const elHintsText = container.querySelector('#pnHintsText');
+    const elValScript = container.querySelector('#pnValidatorScript');
+    const elValAlert = container.querySelector('#pnValAlert');
+    const elDupAlert = container.querySelector('#pnDupAlert');
+    const elIoMode = container.querySelector('#pnIoMode');
+    const elIoFolder = container.querySelector('#pnIoFolder');
+    const elIoInp = container.querySelector('#pnIoInp');
+    const elIoOut = container.querySelector('#pnIoOut');
+    const elIoAlert = container.querySelector('#pnIoAlert');
     const elAlert1 = container.querySelector('#pnAlert1');
     const elAlert2 = container.querySelector('#pnAlert2');
     const elAlert3 = container.querySelector('#pnAlert3');
+
+    const applyDetectedIO = (showBanner = true) => {
+      const combined = `${container.querySelector('#pnRawInput').value || ''}\n${elContent.value || ''}`;
+      const det = detectIOFromProblemText(combined, elCode.value || state.problem.code || 'thptdd_bai1');
+      state.problem.ioConfig = {
+        ioMode: det.ioMode,
+        folderName: det.folderName,
+        inputFile: det.inputFile,
+        outputFile: det.outputFile
+      };
+      elIoMode.value = det.ioMode;
+      elIoFolder.value = det.folderName;
+      elIoInp.value = det.inputFile;
+      elIoOut.value = det.outputFile;
+      if (showBanner) {
+        setAlert(elIoAlert, det.summary, det.hasMismatch ? 'warn' : 'info');
+      }
+      return det;
+    };
+
+    const checkDuplicateInVault = async () => {
+      try {
+        const all = await getAllProblems();
+        const curCode = normalizeVnojCode(elCode.value || '').toLowerCase();
+        const curTitle = (elTitle.value || '').trim().toLowerCase();
+        const dup = all.find(
+          (p) =>
+            p.id !== state.problem.id &&
+            ((curCode && curCode !== 'thptdd_' && (p.code || '').toLowerCase() === curCode) ||
+              (curTitle.length >= 6 && (p.title || '').trim().toLowerCase() === curTitle))
+        );
+        if (dup) {
+          setAlert(
+            elDupAlert,
+            `⚠️ Phát hiện bài tập tương tự đã có trong Kho: "${dup.code} — ${dup.title}". Hãy kiểm tra tránh lưu trùng!`,
+            'warn'
+          );
+        } else {
+          setAlert(elDupAlert, '');
+        }
+      } catch (_) {}
+    };
 
     const syncProblemToUI = () => {
       elCode.value = state.problem.code || 'thptdd_';
@@ -464,8 +575,19 @@ export const problemNormalizerApp = {
       elSolPy.value = state.problem.solutionCodePy || '';
       elSolCpp.value = state.problem.solutionCodeCpp || '';
       elGenScript.value = state.problem.generatorScript || '';
+      elHintsText.value = state.problem.hintsMarkdown || '';
+      elValScript.value = state.problem.validatorScript || '';
+      if (state.problem.ioConfig) {
+        elIoMode.value = state.problem.ioConfig.ioMode || 'stdio';
+        elIoFolder.value = state.problem.ioConfig.folderName || toThemisCode(state.problem.code);
+        elIoInp.value = state.problem.ioConfig.inputFile || `${toThemisCode(state.problem.code)}.INP`;
+        elIoOut.value = state.problem.ioConfig.outputFile || `${toThemisCode(state.problem.code)}.OUT`;
+      } else {
+        applyDetectedIO(false);
+      }
       renderPreview();
       renderTestPlan();
+      checkDuplicateInVault();
     };
 
     const syncUIToProblem = () => {
@@ -476,6 +598,15 @@ export const problemNormalizerApp = {
       state.problem.solutionCodePy = elSolPy.value;
       state.problem.solutionCodeCpp = elSolCpp.value;
       state.problem.generatorScript = elGenScript.value;
+      state.problem.hintsMarkdown = elHintsText.value;
+      state.problem.validatorScript = elValScript.value;
+      const fallbackBase = toThemisCode(state.problem.code);
+      state.problem.ioConfig = {
+        ioMode: elIoMode.value || 'stdio',
+        folderName: (elIoFolder.value.trim() || fallbackBase).toUpperCase(),
+        inputFile: elIoInp.value.trim() || `${fallbackBase}.INP`,
+        outputFile: elIoOut.value.trim() || `${fallbackBase}.OUT`
+      };
     };
 
     const renderPreview = () => {
@@ -562,6 +693,80 @@ export const problemNormalizerApp = {
 
     // Event bindings
     elContent.addEventListener('input', renderPreview);
+    elCode.addEventListener('change', checkDuplicateInVault);
+    elTitle.addEventListener('change', checkDuplicateInVault);
+    container.querySelector('#pnBtnDetectIO').addEventListener('click', () => {
+      applyDetectedIO(true);
+    });
+
+    container.querySelector('#pnBtnGenHints').addEventListener('click', async () => {
+      syncUIToProblem();
+      if (!state.problem.content.trim()) return showToast('Cần có nội dung đề bài trước.');
+      elHintsText.value = 'AI đang tạo Gợi ý 3 mức độ & chiến lược giải từng Subtask...';
+      try {
+        const md = await callAI({
+          systemPrompt:
+            'Bạn là giáo viên bồi dưỡng HSG Tin học. Hãy viết ngắn gọn bằng tiếng Việt: (1) Gợi ý mức 1 (tư duy ban đầu), (2) Gợi ý mức 2 (thuật toán/cấu trúc dữ liệu), (3) Phân tích cách giải và độ phức tạp cho từng Subtask.',
+          userPrompt: `Bài: ${state.problem.title}\n\n${state.problem.content}`,
+          expectJson: false,
+          temperature: 0.25,
+          maxOutputTokens: 2048
+        });
+        elHintsText.value = md.trim();
+        state.problem.hintsMarkdown = md.trim();
+        showToast('Đã tạo Gợi ý từng mức & Lời giải Subtask!');
+      } catch (err) {
+        elHintsText.value = '';
+        showToast(err.message);
+      }
+    });
+
+    container.querySelector('#pnBtnAiValidator').addEventListener('click', async () => {
+      syncUIToProblem();
+      if (!state.problem.content.trim()) return setAlert(elValAlert, 'Cần có nội dung đề bài trước.', 'warn');
+      setAlert(elValAlert, 'AI đang viết script Python Validator kiểm tra giới hạn Input...', 'info');
+      try {
+        const raw = await callAI({
+          systemPrompt:
+            'Viết 1 script Python 3 định nghĩa đúng hàm def validate_input(inp_text: str) -> tuple[bool, str]: kiểm tra toàn bộ định dạng và giới hạn dữ liệu của mục ## Input. Trả về (True, "OK") nếu hợp lệ, hoặc (False, "Lý do lỗi"). Chỉ trả về 1 khối ```python ... ```.',
+          userPrompt: `Bài: ${state.problem.title}\n\n${state.problem.content}`,
+          expectJson: false,
+          temperature: 0.2,
+          maxOutputTokens: 3072
+        });
+        const code = normalizePythonSource(extractCodeFromText(raw));
+        if (!code.includes('def validate_input')) throw new Error('Validator thiếu hàm validate_input.');
+        elValScript.value = code;
+        state.problem.validatorScript = code;
+        setAlert(elValAlert, 'Đã sinh Validator! Bấm "Kiểm tra ràng buộc tất cả Test" để chạy.', 'success');
+      } catch (err) {
+        setAlert(elValAlert, err.message, 'error');
+      }
+    });
+
+    container.querySelector('#pnBtnRunValidator').addEventListener('click', async () => {
+      if (!state.bundle) return setAlert(elValAlert, 'Cần chạy sinh bộ Test trước khi chạy Validator.', 'warn');
+      try {
+        const res = await validateCasesInBrowser({
+          validatorScript: elValScript.value,
+          cases: state.bundle.cases,
+          onStatus: (m) => setAlert(elValAlert, m, 'info')
+        });
+        const bad = res.results.filter((r) => !r.valid);
+        if (!bad.length) {
+          setAlert(elValAlert, `✅ 100% bộ test (${res.validCount}/${res.totalCount}) đạt chuẩn ràng buộc dữ liệu đề bài!`, 'success');
+        } else {
+          setAlert(
+            elValAlert,
+            `⚠️ Có ${bad.length}/${res.totalCount} test vi phạm ràng buộc: ` +
+              bad.map((b) => `#${b.index} (${b.message})`).join('; '),
+            'warn'
+          );
+        }
+      } catch (err) {
+        setAlert(elValAlert, err.message, 'error');
+      }
+    });
     container.querySelectorAll('[data-copy]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const target = container.querySelector(`#${btn.dataset.copy}`);
@@ -1005,6 +1210,8 @@ export const problemNormalizerApp = {
       const rebuilt = await rebuildTestZipBlobs({
         vnojCode: state.bundle.vnojCode,
         themisCode: state.bundle.themisCode,
+        inputFileName: state.bundle.inputFileName,
+        outputFileName: state.bundle.outputFileName,
         problemContent: state.problem.content || '',
         cases: state.bundle.cases
       });
@@ -1031,7 +1238,7 @@ export const problemNormalizerApp = {
         elBtnApplyOutputs.hidden = true;
         setAlert(elVerifyAlert, '');
         container.querySelector('#pnBundleWrap').hidden = false;
-        container.querySelector('#pnThemisHint').innerHTML = `Cấu trúc <code>${escapeHtml(bundle.themisCode)}/Test01/${escapeHtml(bundle.themisCode)}.INP &amp; .OUT</code>`;
+        container.querySelector('#pnThemisHint').innerHTML = `Cấu trúc <code>${escapeHtml(bundle.themisCode)}/Test01/${escapeHtml(bundle.inputFileName)} &amp; ${escapeHtml(bundle.outputFileName)}</code>`;
         container.querySelector('#pnVnojHint').innerHTML = `Mã <code>${escapeHtml(bundle.vnojCode)}</code>, kèm <code>init.yml</code>, <code>statement.md</code>`;
         container.querySelector('#pnInitYmlPre').textContent = bundle.initYml;
         if (verifyMode === 'system') {

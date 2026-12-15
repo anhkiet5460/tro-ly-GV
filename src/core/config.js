@@ -55,6 +55,10 @@ export const DEFAULT_CONFIG = {
   lessonDiffHigh: true,
   lessonDiffSupport: true,
 
+  // Saved semester class presets & backup tracking
+  classProfiles: [],
+  lastBackupAt: '',
+
   // ATM Competency Framework (pre-populated with official Phụ lục 6 THPT)
   atmFrameworkRaw: '',
   atmFrameworkByGrade: OFFICIAL_ATM_FRAMEWORK_BY_GRADE
